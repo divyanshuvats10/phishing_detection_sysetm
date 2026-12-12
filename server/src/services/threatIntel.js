@@ -101,6 +101,10 @@ function userMessageForVirusTotalFailure(vt) {
   if (r === 'file_too_large') return 'The file is larger than the maximum allowed for scanning.';
   if (r === 'no_analysis_id') return 'VirusTotal did not return an analysis id.';
   if (r === 'unsupported_input_type') return 'This input type is not scanned with VirusTotal.';
+  if (r === 'skipped_limit') {
+    return 'Not checked with VirusTotal: only the first few links in an email are sent, to stay within the API rate limit.';
+  }
+  if (r === 'allowlist') return 'Not checked with VirusTotal because the domain is on the trusted list.';
   if (typeof vt.status === 'number') {
     return `VirusTotal returned an error (HTTP ${vt.status}).`;
   }

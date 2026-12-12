@@ -4,6 +4,14 @@ const ScanLog = require('../models/ScanLog');
 const fetch = require('node-fetch');
 const { checkVirusTotal, checkHIBP, decodeBase64Attachment, enrichVirusTotalResult } = require('../services/threatIntel');
 const { validateVtFileUpload } = require('../constants/vtUploadAllowlist');
+const { extractUrls, removeUrls, isEmailAddress } = require('../utils/text');
+
+// VirusTotal's free tier allows 4 requests/minute and each lookup can poll for up to 60s,
+// so only the first few links in an email are sent to VirusTotal (the ML model still checks all).
+function maxVirusTotalUrlsPerEmail() {
+  const n = Number(process.env.VT_MAX_URLS_PER_EMAIL);
+  return Number.isInteger(n) && n >= 0 ? n : 3;
+}
 
 const { optionalAuth } = require('../middleware/authMiddleware');
 
@@ -15,7 +23,8 @@ router.post('/', optionalAuth, async (req, res) => {
       raw = '',
       guestSessionId = null,
       fileName = '',
-      fileMime = ''
+      fileMime = '',
+      hibpAccount = ''
     } = req.body;
     const userId = req.userId || null;
 
@@ -42,17 +51,13 @@ router.post('/', optionalAuth, async (req, res) => {
 
     let extractedUrls = [];
     if (inputType === 'email') {
-      const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9.-]+\.com[^\s]*)/gi;
-      const matches = raw.match(urlRegex);
-      if (matches) {
-        extractedUrls = [...new Set(matches)]; // remove duplicates
-      }
+      extractedUrls = extractUrls(raw);
     }
 
     if (useMlForInput) {
       let textForMl = raw;
       if (inputType === 'email' && extractedUrls.length > 0) {
-        textForMl = raw.replace(/(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9.-]+\.com[^\s]*)/gi, '').trim();
+        textForMl = removeUrls(raw);
       }
 
       if (inputType === 'email' && textForMl.length === 0) {
@@ -150,6 +155,8 @@ router.post('/', optionalAuth, async (req, res) => {
            hint: 'VirusTotal check bypassed due to domain allowlist.'
          });
       } else if (inputType === 'email' && vtKey && meta.extractedUrls && meta.extractedUrls.length > 0) {
+        const vtLimit = maxVirusTotalUrlsPerEmail();
+        let vtChecked = 0;
         for (const urlData of meta.extractedUrls) {
           if (urlData.ml?.explain?.method === 'allowlist') {
             // Ignore VirusTotal for allowlisted extracted links
@@ -160,7 +167,17 @@ router.post('/', optionalAuth, async (req, res) => {
             });
             continue;
           }
-          
+
+          if (vtChecked >= vtLimit) {
+            urlData.virusTotal = enrichVirusTotalResult({
+              ok: false,
+              reason: 'skipped_limit',
+              hint: `Only the first ${vtLimit} link(s) per email are checked with VirusTotal (VT_MAX_URLS_PER_EMAIL).`
+            });
+            continue;
+          }
+          vtChecked += 1;
+
           const vt = await checkVirusTotal('url', urlData.url, vtKey);
           urlData.virusTotal = vt;
           if (vt.ok && vt.stats) {
@@ -181,9 +198,9 @@ router.post('/', optionalAuth, async (req, res) => {
         });
       }
 
-      if (inputType === 'email' && process.env.HIBP_API_KEY) {
-        const hibp = await checkHIBP(raw, process.env.HIBP_API_KEY);
-        meta.hibp = hibp;
+      // HIBP looks up a single account (email address), not the email body.
+      if (inputType === 'email' && process.env.HIBP_API_KEY && isEmailAddress(hibpAccount)) {
+        meta.hibp = await checkHIBP(hibpAccount.trim(), process.env.HIBP_API_KEY);
       }
       
       // Update overall score if extracted URLs are more malicious

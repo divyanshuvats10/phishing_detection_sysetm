@@ -8,6 +8,22 @@ const nodemailer = require('nodemailer');
 const MailComposer = require('nodemailer/lib/mail-composer');
 const fetch = require('node-fetch');
 const { convert } = require('html-to-text');
+const { escapeHtml } = require('./utils/text');
+
+const REPORT_SUBJECT_PREFIX = '[PhishCease Report]';
+// Subjects of our own reports (current and legacy prefix): never scan these, or the worker replies to itself.
+const OWN_REPORT_SUBJECT = /^(re:\s*|fwd?:\s*)*\[(PhishCease Report|PhishingScan Result)\]/i;
+
+// Certificate checks stay on unless explicitly disabled for local debugging
+// (e.g. an antivirus that intercepts TLS). Disabling them lets anyone on the
+// network impersonate Gmail and capture the app password.
+function tlsOptions() {
+  if (String(process.env.GMAIL_TLS_INSECURE).toLowerCase() === 'true') {
+    console.warn('[mail-inbox] GMAIL_TLS_INSECURE=true: TLS certificate verification is DISABLED');
+    return { rejectUnauthorized: false };
+  }
+  return { rejectUnauthorized: true };
+}
 
 const DATA_DIR = path.join(__dirname, '..', '.data');
 const PROCESSED_FILE = path.join(DATA_DIR, 'mail-processed-ids.json');
@@ -34,7 +50,7 @@ function imapConfig() {
     host: 'imap.gmail.com',
     port: 993,
     tls: true,
-    tlsOptions: { rejectUnauthorized: false },
+    tlsOptions: { servername: 'imap.gmail.com', ...tlsOptions() },
     connTimeout: 60000,
     authTimeout: 30000
   };
@@ -55,7 +71,7 @@ function createTransporter() {
     secure: false, // upgrade later with STARTTLS
     requireTLS: true,
     auth: { user, pass },
-    tls: { rejectUnauthorized: false }
+    tls: tlsOptions()
   });
 }
 
@@ -166,11 +182,12 @@ function buildScanRaw(parsed) {
   return `Subject: ${subj}\n\n${body}`;
 }
 
-async function postScan(raw) {
+async function postScan(raw, senderAddress) {
   const res = await fetch(scanUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ inputType: 'email', raw })
+    // hibpAccount: check whether the person who forwarded the email appears in known breaches
+    body: JSON.stringify({ inputType: 'email', raw, hibpAccount: senderAddress || undefined })
   });
   const text = await res.text();
   let data = {};
@@ -221,13 +238,13 @@ async function getGoogleAccessToken() {
 
 function buildHtmlEmail(body) {
   if (!body.ok) {
-    return `<div style="font-family: sans-serif; padding: 20px;"><h2>Scan Failed</h2><p>${body.error || 'Unknown error occurred.'}</p></div>`;
+    return `<div style="font-family: sans-serif; padding: 20px;"><h2>Scan Failed</h2><p>${escapeHtml(body.error || 'Unknown error occurred.')}</p></div>`;
   }
 
   const logData = body.log || {};
   const meta = logData.meta || {};
-  
-  const riskScore = logData.riskScore ?? 0;
+
+  const riskScore = Number(logData.riskScore) || 0;
   const isMalicious = riskScore >= 50;
   const color = isMalicious ? '#e53e3e' : '#38a169';
   const statusText = isMalicious ? 'High Risk / Malicious' : 'Safe / Clean';
@@ -253,7 +270,7 @@ function buildHtmlEmail(body) {
     const ml = meta.ml.score !== undefined ? meta.ml.score / 100 : undefined;
     const clf = meta.ml.classification;
     if (clf) {
-       html += `<li><strong>Classification:</strong> <span style="color: #2d3748;">${clf.toUpperCase()}</span></li>`;
+       html += `<li><strong>Classification:</strong> <span style="color: #2d3748;">${escapeHtml(String(clf).toUpperCase())}</span></li>`;
     }
     if (ml !== undefined) {
        html += `<li><strong>ML Confidence:</strong> ${(ml * 100).toFixed(1)}%</li>`;
@@ -265,11 +282,11 @@ function buildHtmlEmail(body) {
   if (meta.extractedUrls && meta.extractedUrls.length > 0) {
     html += `<h3 style="border-bottom: 2px solid #edf2f7; padding-bottom: 8px; color: #2d3748; margin-top: 30px; font-size: 18px;">Extracted Links Analysis</h3>`;
     meta.extractedUrls.forEach((u) => {
-      const uScore = u.score ?? 0;
+      const uScore = Number(u.score) || 0;
       const uColor = uScore >= 50 ? '#e53e3e' : '#38a169';
       html += `
         <div style="background-color: #fff; border: 1px solid #e2e8f0; border-left: 5px solid ${uColor}; padding: 15px; margin-bottom: 12px; border-radius: 6px;">
-          <div style="font-family: 'Courier New', monospace; word-break: break-all; color: #2b6cb0; margin-bottom: 8px; font-size: 14px; background: #f7fafc; padding: 5px; border-radius: 4px;">${u.url}</div>
+          <div style="font-family: 'Courier New', monospace; word-break: break-all; color: #2b6cb0; margin-bottom: 8px; font-size: 14px; background: #f7fafc; padding: 5px; border-radius: 4px;">${escapeHtml(u.url)}</div>
           <div style="font-size: 15px; color: #4a5568; display: flex; justify-content: space-between;">
             <span>Threat Score:</span>
             <strong style="color: ${uColor}; font-size: 16px;">${uScore}/100</strong>
@@ -293,7 +310,7 @@ function buildHtmlEmail(body) {
 async function sendResultEmail(transporter, to, subject, payloadJson) {
   const user = inboxUser();
   const body = scanJsonForEmailReply(payloadJson);
-  const emailSubject = `[PhishCease Report] Re: ${subject || '(no subject)'}`;
+  const emailSubject = `${REPORT_SUBJECT_PREFIX} Re: ${subject || '(no subject)'}`;
   const htmlContent = buildHtmlEmail(body);
 
   // If OAuth2 tokens are provided, use Gmail REST API (Bypasses Render SMTP Block)
@@ -382,7 +399,7 @@ async function processInboxRound() {
     }
 
     const subj = parsed.subject || '';
-    if (/^\[PhishingScan Result\]/i.test(subj)) {
+    if (OWN_REPORT_SUBJECT.test(subj)) {
       successfulUids.push(row.uid);
       processed.add(msgId);
       continue;
@@ -396,7 +413,7 @@ async function processInboxRound() {
     const raw = buildScanRaw(parsed);
     let scanPayload;
     try {
-      scanPayload = await postScan(raw);
+      scanPayload = await postScan(raw, fromAddr);
     } catch (e) {
       console.warn('[mail-inbox] scan API failed uid=%s: %s', row.uid, e.message);
       scanPayload = { ok: false, error: e.message };
@@ -450,4 +467,11 @@ function startMailInboxWorker() {
   setInterval(tick, interval);
 }
 
-module.exports = { startMailInboxWorker, processInboxRound };
+module.exports = {
+  startMailInboxWorker,
+  processInboxRound,
+  // exported for tests
+  buildHtmlEmail,
+  OWN_REPORT_SUBJECT,
+  REPORT_SUBJECT_PREFIX
+};
