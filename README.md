@@ -1,5 +1,33 @@
 # PhishCease — Phishing Detection & Reporting System
 
+**🔗 Live demo:** https://phishing-detection-sysetm.vercel.app
+
+![React](https://img.shields.io/badge/React-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+![PhishCease scanner](docs/screenshot.png)
+
+### Highlights
+
+- **95.3% accuracy, 0.94 F1:** Random Forest text classifier trained on ~235k labelled samples. It beat Logistic Regression (92.8%) and Multinomial Naive Bayes (85.9%) on the same split (see `ml_service/models/model_comparison.log`).
+- **Separate URL model** alongside the text model, with rule-based heuristics as a fallback.
+- **4 Docker services** (React client, Node API, Flask ML service, MongoDB) started with one `docker compose up`.
+- **Hands-free email scanning:** forward a suspicious email to the project's inbox and get an HTML threat report back.
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    U[User] -->|URL / email / file| C[React client<br/>Vercel]
+    M[Gmail inbox] -->|poll Gmail API| W[Mail worker<br/>Node.js]
+    C -->|REST + JWT| S[Node.js / Express API]
+    W --> S
+    S -->|POST /analyze| ML[Flask ML service<br/>Random Forest + URL model]
+    S -->|lookup| VT[VirusTotal / HIBP]
+    S <-->|ScanLog, users| DB[(MongoDB)]
+    W -->|HTML threat report| M
+```
+
+
 PhishCease is a comprehensive, full-stack application designed to detect and report phishing threats in real-time. By combining a modern web interface, a robust backend API, and a dedicated Machine Learning microservice, the system analyzes URLs, emails, and SMS messages for malicious intent.
 
 ## 🚀 Features
@@ -21,7 +49,7 @@ PhishCease is a comprehensive, full-stack application designed to detect and rep
 - **Machine Learning:** Python, Flask, Scikit-Learn, XGBoost, Pandas, NumPy
 - **Deployment:** Docker, Docker Compose
 
-## 🏗️ Architecture Workflow
+### Request flow
 
 1. The user submits suspicious content via the **React Frontend**, OR forwards an email to the **Automated Threat Mailbox**.
 2. The **Node.js Backend** receives the payload and logs a preliminary `ScanLog` to **MongoDB**.
@@ -42,8 +70,8 @@ The easiest way to run the entire stack (Frontend, Backend, ML Service, and Mong
 
 ```bash
 # Clone the repository
-git clone <repository_url>
-cd Project
+git clone https://github.com/divyanshuvats10/phishing_detection_sysetm.git
+cd phishing_detection_sysetm
 
 # Build and start all services
 docker compose up --build
