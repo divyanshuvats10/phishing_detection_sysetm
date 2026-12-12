@@ -122,6 +122,10 @@ GMAIL_REFRESH_TOKEN=<your_gmail_refresh_token>
 ```
 *Note: The backend gracefully handles missing keys, but will skip external API/Mailbox features.*
 
+Optional tuning:
+- `VT_MAX_URLS_PER_EMAIL` (default 3): how many links per email are sent to VirusTotal; the ML model still checks all of them.
+- `GMAIL_TLS_INSECURE` (default false): disables TLS certificate checks for Gmail. Only for local debugging behind TLS-intercepting antivirus.
+
 ## 📚 API Endpoints
 
-- `POST /api/scan`: Accepts `{ inputType, raw, userId }`. Analyzes the input using the ML service and Threat Intel APIs, then saves the consolidated result as a `ScanLog` in MongoDB.
+- `POST /api/scan`: Accepts `{ inputType, raw, hibpAccount? }` (`hibpAccount` is an optional email address to check with Have I Been Pwned; the mail worker sends the forwarder's address). Analyzes the input using the ML service and Threat Intel APIs, then saves the consolidated result as a `ScanLog` in MongoDB.
