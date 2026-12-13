@@ -1,204 +1,138 @@
 """
-ML Training Script for URL Phishing Detection
+Train the URL phishing classifier on the PhiUSIIL dataset.
 
-Usage:
-    python train_url.py --data ../DataSet/phiusiil+phishing+url+dataset/PhiUSIIL_Phishing_URL_Dataset.csv --model_dir ./models_url
+    python train_url.py --data ../DataSet/phiusiil+phishing+url+dataset/PhiUSIIL_Phishing_URL_Dataset.csv
 
-This script:
-  1. Loads the PhiUSIIL URL dataset
-  2. Extracts the 'URL' column (text features) and 'label' column
-  3. Splits train/test
-  4. Vectorizes URL text with TF-IDF
-  5. Trains multiple classifiers (LogisticRegression, RandomForest, MultinomialNB, XGBoost)
-  6. Evaluates and saves the primary model (RandomForest) + vectorizer
+The model scores the HOSTNAME only (see url_features.py for why: PhiUSIIL's legitimate
+URLs are all bare https://www.<domain> homepages, so whole-URL models learn
+"has a path -> phishing"). Hosts are deduplicated before splitting so the same host
+never appears in both train and test.
+
+Evaluation mirrors train.py: 70/10/20 split, model chosen on validation F1, test scored
+once. A small "sanity set" of real-world URLs is scored too and saved with the metrics.
+
+Saves url_model.joblib + url_vectorizer.joblib (loaded by analysis.py) and metrics.json.
 """
 
-import os
 import argparse
+import json
+import os
+import time
+from datetime import datetime, timezone
+
 import joblib
 import pandas as pd
-import numpy as np
-from datetime import datetime
-from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.metrics import (
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    confusion_matrix,
-)
+from sklearn.model_selection import train_test_split
 
-try:
-    from xgboost import XGBClassifier
-except ImportError:
-    XGBClassifier = None
+from train import SEED, fmt, scores
+from url_features import url_to_model_input
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-def load_url_data(csv_path):
-    """Load PhiUSIIL CSV data and extract URL and label columns"""
-    print(f"Loading data from {csv_path}...")
-    df = pd.read_csv(csv_path)
-    print(f"Loaded {len(df)} samples.")
-    
-    if 'URL' not in df.columns or 'label' not in df.columns:
-        raise ValueError("Dataset must have 'URL' and 'label' columns.")
-    
-    # We only need the URL string and the label
-    df_subset = df[['URL', 'label']].copy()
-    
-    # In the PhiUSIIL dataset, 1 = Legitimate and 0 = Phishing.
-    # Our application expects 1 = Phishing and 0 = Legitimate.
-    # So we invert the labels here!
-    df_subset['label'] = 1 - df_subset['label']
-    
-    return df_subset
+# Real URLs, not from the dataset: a smoke test for shortcut learning.
+SANITY = [
+    ("https://www.bbc.com/news/world-asia-india-68000000", 0),
+    ("https://docs.python.org/3/library/csv.html", 0),
+    ("https://www.amazon.in/dp/B0CX23V2ZK", 0),
+    ("https://www.irctc.co.in/nget/train-search", 0),
+    ("https://timesofindia.indiatimes.com/india/article123.cms", 0),
+    ("https://www.onlinesbi.sbi/", 0),
+    ("http://example.org", 0),
+    ("http://paypal-login.verify-account.xyz/signin", 1),
+    ("https://secure-sbi-netbanking.top/login.php", 1),
+    ("http://192.168.13.7/hdfc/kyc-update", 1),
+    ("https://appleid.apple.com.account-locked.support/", 1),
+    ("https://amaz0n-refund-claims.online/", 1),
+]
 
 
-def _evaluate_model(name, model, X_train, X_test, y_train, y_test):
-    """Fit model and return metrics dictionary."""
-    print(f"\nTraining {name}...")
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
+def make_vectorizer():
+    return TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=20000,
+                           min_df=2, sublinear_tf=True)
 
-    acc = accuracy_score(y_test, y_pred)
-    prec = precision_score(y_test, y_pred, zero_division=0)
-    rec = recall_score(y_test, y_pred, zero_division=0)
-    f1 = f1_score(y_test, y_pred, zero_division=0)
-    cm = confusion_matrix(y_test, y_pred)
 
-    print(f"--- {name} Evaluation ---")
-    print(f"Accuracy:  {acc:.4f}")
-    print(f"Precision: {prec:.4f}")
-    print(f"Recall:    {rec:.4f}")
-    print(f"F1 Score:  {f1:.4f}")
-    print(f"Confusion Matrix:\n{cm}")
-
+def candidates():
     return {
-        "name": name,
-        "accuracy": float(acc),
-        "precision": float(prec),
-        "recall": float(rec),
-        "f1": float(f1),
-        "confusion_matrix": cm.tolist(),
+        "LogisticRegression": lambda: LogisticRegression(max_iter=2000, C=4.0, solver="liblinear"),
+        "RandomForest": lambda: RandomForestClassifier(n_estimators=200, n_jobs=-1, random_state=SEED),
     }
 
 
-def train_url_model(df, model_dir="./models_url", test_size=0.2):
-    """Train and save the URL model"""
-    os.makedirs(model_dir, exist_ok=True)
-    
-    labels = df['label']
-    texts = df['URL'].fillna('')
-    
-    # Split (with stratification)
-    X_train, X_test, y_train, y_test = train_test_split(
-        texts, labels, test_size=test_size, random_state=42, stratify=labels
-    )
-    print(f"Train/test split: {len(X_train)}/{len(X_test)}")
-    train_counts = np.bincount(y_train)
-    test_counts = np.bincount(y_test)
-    print(f"Class distribution - Train: {train_counts}, Test: {test_counts}")
-    
-    # Vectorize URLs using character n-grams
-    print("Vectorizing URL text with TF-IDF...")
-    vectorizer = TfidfVectorizer(
-        analyzer='char', # Character-level n-grams are better for URLs
-        ngram_range=(2, 5),
-        max_features=10000,
-        min_df=2,
-        max_df=0.9
-    )
-    X_train_vec = vectorizer.fit_transform(X_train)
-    X_test_vec = vectorizer.transform(X_test)
-    
-    # Define models to train
-    models = {}
-
-    models["LogisticRegression"] = LogisticRegression(
-        max_iter=1000, random_state=42, solver="lbfgs"
-    )
-
-    models["RandomForest"] = RandomForestClassifier(
-        n_estimators=200,
-        max_depth=None,
-        random_state=42,
-        n_jobs=-1,
-    )
-
-    models["MultinomialNB"] = MultinomialNB()
-
-    if XGBClassifier is not None:
-        models["XGBoost"] = XGBClassifier(
-            n_estimators=200,
-            learning_rate=0.1,
-            max_depth=6,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            eval_metric="logloss",
-            random_state=42,
-            n_jobs=-1,
-        )
-    else:
-        print("xgboost is not installed; skipping XGBoost model.")
-
-    # Train and evaluate all models
-    results = []
-    fitted_models = {}
-
-    for name, clf in models.items():
-        metrics = _evaluate_model(name, clf, X_train_vec, X_test_vec, y_train, y_test)
-        results.append(metrics)
-        fitted_models[name] = clf
-
-    # Pick RandomForest as the primary model to save
-    primary_model = fitted_models["RandomForest"]
-
-    # Save primary model
-    model_path = os.path.join(model_dir, "url_model.joblib")
-    joblib.dump(primary_model, model_path)
-    print(f"\nPrimary model (RandomForest) saved to: {model_path}")
-    
-    vectorizer_path = os.path.join(model_dir, "url_vectorizer.joblib")
-    joblib.dump(vectorizer, vectorizer_path)
-    print(f"Vectorizer saved to: {vectorizer_path}")
-
-    # Log comparison results to file
-    log_path = os.path.join(model_dir, "model_comparison.log")
-    timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
-
-    best_model = max(results, key=lambda r: r["accuracy"])
-
-    with open(log_path, "a", encoding="utf-8") as f:
-        f.write(f"\n=== URL Training run at {timestamp} ===\n")
-        for r in results:
-            f.write(
-                f"{r['name']}: "
-                f"accuracy={r['accuracy']:.4f}, "
-                f"precision={r['precision']:.4f}, "
-                f"recall={r['recall']:.4f}, "
-                f"f1={r['f1']:.4f}\n"
-            )
-        f.write(
-            f"Best model by accuracy: {best_model['name']} "
-            f"(accuracy={best_model['accuracy']:.4f})\n"
-        )
-
-    print(f"\nModel comparison log written to: {log_path}")
-
-    return primary_model, vectorizer
+def load_hosts(path):
+    df = pd.read_csv(path, usecols=["URL", "label"])
+    # PhiUSIIL uses 1 = legitimate, 0 = phishing; this project uses 1 = phishing
+    df["label"] = 1 - df["label"].astype(int)
+    df["host"] = df["URL"].astype(str).map(url_to_model_input)
+    df = df[df["host"].str.len() > 0]
+    conflicting = df.groupby("host")["label"].transform("nunique") > 1
+    print(f"Loaded {len(df)} URLs -> {df['host'].nunique()} unique hosts "
+          f"({df.loc[conflicting, 'host'].nunique()} hosts with both labels dropped)")
+    hosts = df[~conflicting].drop_duplicates("host")[["host", "label"]].reset_index(drop=True)
+    print(f"Hosts: {len(hosts)}  labels={hosts['label'].value_counts().to_dict()}")
+    return hosts
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Train URL phishing detection model')
-    parser.add_argument('--data', required=True, help='Path to URL CSV file (e.g. PhiUSIIL_Phishing_URL_Dataset.csv)')
-    parser.add_argument('--model_dir', default='./models_url', help='Directory to save URL model files')
-    parser.add_argument('--test_size', type=float, default=0.2, help='Test set fraction')
-    
-    args = parser.parse_args()
-    
-    df = load_url_data(args.data)
-    train_url_model(df, model_dir=args.model_dir, test_size=args.test_size)
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", default=os.path.join(HERE, "..", "DataSet", "phiusiil+phishing+url+dataset",
+                                                   "PhiUSIIL_Phishing_URL_Dataset.csv"))
+    ap.add_argument("--model_dir", default=os.path.join(HERE, "models_url"))
+    args = ap.parse_args()
+
+    df = load_hosts(args.data)
+    train_df, test_df = train_test_split(df, test_size=0.2, random_state=SEED, stratify=df["label"])
+    fit_df, val_df = train_test_split(train_df, test_size=0.125, random_state=SEED, stratify=train_df["label"])
+    print(f"Split: train={len(fit_df)} validation={len(val_df)} test={len(test_df)}")
+
+    vec = make_vectorizer()
+    X_fit, X_val = vec.fit_transform(fit_df["host"]), None
+    X_val = vec.transform(val_df["host"])
+
+    print("\nValidation (used to choose the model):")
+    val_results, factories = {}, candidates()
+    for name, factory in factories.items():
+        t0 = time.time()
+        model = factory().fit(X_fit, fit_df["label"])
+        val_results[name] = scores(val_df["label"].to_numpy(), model.predict_proba(X_val)[:, 1])
+        val_results[name]["train_seconds"] = round(time.time() - t0, 1)
+        print("  " + fmt(name, val_results[name]) + f"  [{val_results[name]['train_seconds']}s]")
+
+    best = max(val_results, key=lambda n: val_results[n]["f1"])
+    print(f"\nChosen by validation F1: {best}")
+
+    final_vec = make_vectorizer()
+    final_model = factories[best]().fit(final_vec.fit_transform(train_df["host"]), train_df["label"])
+    test_scores = scores(test_df["label"].to_numpy(),
+                         final_model.predict_proba(final_vec.transform(test_df["host"]))[:, 1])
+    print("\nTest (scored once):")
+    print("  " + fmt(best, test_scores))
+
+    print("\nSanity set (real URLs, not in the dataset):")
+    sanity = []
+    for url, label in SANITY:
+        p = float(final_model.predict_proba(final_vec.transform([url_to_model_input(url)]))[0, 1])
+        sanity.append({"url": url, "expected": "phishing" if label else "legitimate", "phishing_probability": round(p, 3)})
+        print(f"  {p * 100:5.1f}% phishing  (expected {'phishing' if label else 'legitimate':10})  {url}")
+
+    os.makedirs(args.model_dir, exist_ok=True)
+    joblib.dump(final_model, os.path.join(args.model_dir, "url_model.joblib"), compress=3)
+    joblib.dump(final_vec, os.path.join(args.model_dir, "url_vectorizer.joblib"), compress=3)
+    with open(os.path.join(args.model_dir, "metrics.json"), "w", encoding="utf-8") as f:
+        json.dump({
+            "trained_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "input": "hostname only (url_features.url_to_model_input)",
+            "dataset": {"unique_hosts": int(len(df)), "labels": {str(k): int(v) for k, v in df["label"].value_counts().items()}},
+            "split": {"train": len(fit_df), "validation": len(val_df), "test": len(test_df), "seed": SEED},
+            "validation": val_results,
+            "chosen_model": best,
+            "test": test_scores,
+            "sanity_set": sanity,
+        }, f, indent=2)
+    print(f"\nSaved {best} URL model, vectorizer and metrics.json to {args.model_dir}")
+
+
+if __name__ == "__main__":
+    main()

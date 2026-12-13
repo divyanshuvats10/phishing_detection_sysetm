@@ -3,6 +3,11 @@ import os
 import joblib
 from urllib.parse import urlparse
 
+try:  # works both as a package (ml_service.analysis) and as a script in ml_service/
+    from .url_features import url_to_model_input
+except ImportError:
+    from url_features import url_to_model_input
+
 # Global model and vectorizer (lazy-loaded on first use)
 _model = None
 _vectorizer = None
@@ -129,7 +134,9 @@ def simple_analyze(input_type, raw):
         
     if model and vectorizer:
         try:
-            vec = vectorizer.transform([text])
+            # The URL model is trained on hostnames only (see url_features.py)
+            model_input = url_to_model_input(text) if input_type == 'url' else text
+            vec = vectorizer.transform([model_input])
             proba = model.predict_proba(vec)[0]
             # proba[1] is phishing probability
             phishing_prob = proba[1] * 100

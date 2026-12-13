@@ -1,230 +1,165 @@
 """
-ML Training Script for Phishing Detection
+Train the email phishing/spam classifier.
 
-Usage (raw text):
-    python train.py --data phishing_data.csv --model_dir ./models
+    python build_email_dataset.py          # once: builds data/email_dataset.csv
+    python train.py [--data data/email_dataset.csv] [--model_dir ./models] [--skip-rf]
 
-    CSV format: text,label
-    "Please click here to verify your account",1
-    "Meeting notes for tomorrow",0
+Evaluation is set up so the reported numbers are honest:
+  - split 70% train / 10% validation / 20% test (stratified, fixed seed)
+  - TF-IDF is fitted on the training split only
+  - the model is CHOSEN by F1 on the validation split; the test split is scored once,
+    after the choice, so the test numbers aren't tuned to it
+  - a cross-corpus check retrains the chosen model type with one whole corpus held out
+    and scores it on that corpus: a much harder test of whether it generalises to email
+    it has never seen the like of
 
-Usage (pre-vectorized):
-    python train.py --data phishing_combined_dataset.csv --model_dir ./models --vectorized
-
-This script:
-  1. Loads CSV data (raw text OR pre-vectorized)
-  2. Splits train/test
-  3. If raw text: Vectorizes with TF-IDF
-     If pre-vectorized: Skips vectorization, uses features directly
-  4. Trains a Logistic Regression classifier
-  5. Evaluates and saves model + vectorizer (or dummy vectorizer for pre-vectorized data)
+Saves model.joblib + vectorizer.joblib (the pair analysis.py loads) and metrics.json.
 """
 
-import os
 import argparse
+import json
+import os
+import time
+from datetime import datetime, timezone
+
 import joblib
-import pandas as pd
 import numpy as np
-from datetime import datetime
-from sklearn.model_selection import train_test_split
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.metrics import (
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    confusion_matrix,
-)
+from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score,
+                             precision_score, recall_score, roc_auc_score)
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import ComplementNB
 
-try:
-    from xgboost import XGBClassifier
-except ImportError:  # pragma: no cover - optional dependency
-    XGBClassifier = None
+HERE = os.path.dirname(os.path.abspath(__file__))
+SEED = 42
 
 
-def load_data(csv_path, vectorized=False):
-    """Load CSV data"""
-    df = pd.read_csv(csv_path)
-    print(f"Loaded {len(df)} samples from {csv_path}")
-    print(f"Columns: {df.columns.tolist()[:10]}... (showing first 10)")
-    
-    if vectorized:
-        # Pre-vectorized format: all columns except 'label' are features
-        if 'label' not in df.columns:
-            raise ValueError("Pre-vectorized CSV must have 'label' column")
-        print(f"Detected pre-vectorized data with {len(df.columns) - 1} features")
-    else:
-        # Raw text format
-        if 'text' not in df.columns or 'label' not in df.columns:
-            raise ValueError("Raw text CSV must have 'text' and 'label' columns")
-    
-    return df
+def make_vectorizer():
+    return TfidfVectorizer(max_features=20000, ngram_range=(1, 2), min_df=3, max_df=0.9,
+                           sublinear_tf=True, strip_accents="unicode")
 
 
-def _evaluate_model(name, model, X_train, X_test, y_train, y_test):
-    """Fit model and return metrics dictionary."""
-    print(f"\nTraining {name}...")
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
-
-    acc = accuracy_score(y_test, y_pred)
-    prec = precision_score(y_test, y_pred, zero_division=0)
-    rec = recall_score(y_test, y_pred, zero_division=0)
-    f1 = f1_score(y_test, y_pred, zero_division=0)
-    cm = confusion_matrix(y_test, y_pred)
-
-    print(f"--- {name} Evaluation ---")
-    print(f"Accuracy:  {acc:.4f}")
-    print(f"Precision: {prec:.4f}")
-    print(f"Recall:    {rec:.4f}")
-    print(f"F1 Score:  {f1:.4f}")
-    print(f"Confusion Matrix:\n{cm}")
-
-    return {
-        "name": name,
-        "accuracy": float(acc),
-        "precision": float(prec),
-        "recall": float(rec),
-        "f1": float(f1),
-        "confusion_matrix": cm.tolist(),
+def candidates(skip_rf):
+    models = {
+        "LogisticRegression": lambda: LogisticRegression(max_iter=2000, C=4.0, solver="liblinear"),
+        "ComplementNB": lambda: ComplementNB(alpha=0.3),
     }
+    if not skip_rf:
+        models["RandomForest"] = lambda: RandomForestClassifier(
+            n_estimators=150, n_jobs=-1, random_state=SEED, min_samples_leaf=1)
+    return models
 
 
-def train(df, model_dir="./models", test_size=0.2, vectorized=False):
-    """Train and save model"""
-    os.makedirs(model_dir, exist_ok=True)
-    
-    labels = df['label']
-    
-    if vectorized:
-        # Pre-vectorized: use all columns except 'label' as features
-        feature_cols = [col for col in df.columns if col != 'label']
-        X = df[feature_cols].values
-        vectorizer = None  # No vectorizer needed for pre-vectorized data
-        print(f"\nUsing pre-vectorized features: shape {X.shape}")
-    else:
-        # Raw text: extract and vectorize
-        texts = df['text'].fillna('')
-        X = texts
-        vectorizer = None  # Will create during split
-    
-    # Split (with stratification for small datasets)
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, labels, test_size=test_size, random_state=42, stratify=labels
-    )
-    print(f"Train/test split: {len(X_train)}/{len(X_test)}")
-    train_counts = np.bincount(y_train)
-    test_counts = np.bincount(y_test)
-    print(f"Class distribution - Train: {train_counts}, Test: {test_counts}")
-    
-    # Vectorize (if needed)
-    if not vectorized:
-        print("Vectorizing text with TF-IDF...")
-        vectorizer = TfidfVectorizer(
-            max_features=5000,
-            ngram_range=(1, 2),
-            min_df=1,
-            max_df=0.9
-        )
-        X_train_vec = vectorizer.fit_transform(X_train)
-        X_test_vec = vectorizer.transform(X_test)
-    else:
-        X_train_vec = X_train.astype(np.float32)
-        X_test_vec = X_test.astype(np.float32)
-    
-    # Define models to train
-    models = {}
-
-    # Keep Logistic Regression as the primary model (existing behavior)
-    models["LogisticRegression"] = LogisticRegression(
-        max_iter=1000, random_state=42, solver="lbfgs"
-    )
-
-    models["RandomForest"] = RandomForestClassifier(
-        n_estimators=200,
-        max_depth=None,
-        random_state=42,
-        n_jobs=-1,
-    )
-
-    models["MultinomialNB"] = MultinomialNB()
-
-    if XGBClassifier is not None:
-        models["XGBoost"] = XGBClassifier(
-            n_estimators=200,
-            learning_rate=0.1,
-            max_depth=6,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            eval_metric="logloss",
-            random_state=42,
-            n_jobs=-1,
-        )
-    else:
-        print(
-            "xgboost is not installed; skipping XGBoost model. "
-            "Install `xgboost` to include it in training."
-        )
-
-    # Train and evaluate all models
-    results = []
-    fitted_models = {}
-
-    for name, clf in models.items():
-        metrics = _evaluate_model(name, clf, X_train_vec, X_test_vec, y_train, y_test)
-        results.append(metrics)
-        fitted_models[name] = clf
-
-    # Pick RandomForest as the primary model to save
-    primary_model = fitted_models["RandomForest"]
-
-    # Save primary model
-    model_path = os.path.join(model_dir, "model.joblib")
-    joblib.dump(primary_model, model_path)
-    print(f"\nPrimary model (RandomForest) saved to: {model_path}")
-    
-    if vectorizer:
-        vectorizer_path = os.path.join(model_dir, "vectorizer.joblib")
-        joblib.dump(vectorizer, vectorizer_path)
-        print(f"Vectorizer saved to: {vectorizer_path}")
-
-    # Log comparison results to file
-    log_path = os.path.join(model_dir, "model_comparison.log")
-    timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
-
-    best_model = max(results, key=lambda r: r["accuracy"])
-
-    with open(log_path, "a", encoding="utf-8") as f:
-        f.write(f"\n=== Training run at {timestamp} ===\n")
-        for r in results:
-            f.write(
-                f"{r['name']}: "
-                f"accuracy={r['accuracy']:.4f}, "
-                f"precision={r['precision']:.4f}, "
-                f"recall={r['recall']:.4f}, "
-                f"f1={r['f1']:.4f}\n"
-            )
-        f.write(
-            f"Best model by accuracy: {best_model['name']} "
-            f"(accuracy={best_model['accuracy']:.4f})\n"
-        )
-
-    print(f"\nModel comparison log written to: {log_path}")
-
-    return primary_model, vectorizer
+def scores(y_true, proba, threshold=0.5):
+    y_pred = (proba >= threshold).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    out = {
+        "accuracy": accuracy_score(y_true, y_pred),
+        "precision": precision_score(y_true, y_pred, zero_division=0),
+        "recall": recall_score(y_true, y_pred, zero_division=0),
+        "f1": f1_score(y_true, y_pred, zero_division=0),
+        # share of legitimate mail wrongly flagged: the number users feel most
+        "false_positive_rate": fp / (fp + tn) if (fp + tn) else None,
+        "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+        "n": int(len(y_true)),
+    }
+    if len(set(y_true)) == 2:
+        out["roc_auc"] = roc_auc_score(y_true, proba)
+    return {k: (round(float(v), 4) if isinstance(v, (float, np.floating)) else v) for k, v in out.items()}
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Train phishing detection model')
-    parser.add_argument('--data', required=True, help='Path to CSV file')
-    parser.add_argument('--model_dir', default='./models', help='Directory to save model files')
-    parser.add_argument('--test_size', type=float, default=0.2, help='Test set fraction')
-    parser.add_argument('--vectorized', action='store_true', help='Data is pre-vectorized (not raw text)')
-    
-    args = parser.parse_args()
-    
-    df = load_data(args.data, vectorized=args.vectorized)
-    train(df, model_dir=args.model_dir, test_size=args.test_size, vectorized=args.vectorized)
+def fmt(name, s):
+    fpr = f"{s['false_positive_rate']:.4f}" if s.get("false_positive_rate") is not None else "  n/a "
+    auc = f"{s['roc_auc']:.4f}" if "roc_auc" in s else "  n/a "
+    return (f"{name:22} acc={s['accuracy']:.4f} prec={s['precision']:.4f} rec={s['recall']:.4f} "
+            f"f1={s['f1']:.4f} fpr={fpr} auc={auc}  (n={s['n']})")
+
+
+def cross_corpus(df, model_factory, min_rows=2000):
+    """Leave-one-corpus-out: train on everything else, score on the held-out corpus."""
+    results = {}
+    for source in sorted(df["source"].unique()):
+        test = df[df["source"] == source]
+        if len(test) < min_rows:
+            continue  # tiny corpora are still in training; too small to score alone
+        train = df[df["source"] != source]
+        vec = make_vectorizer()
+        model = model_factory()
+        model.fit(vec.fit_transform(train["text"]), train["label"])
+        proba = model.predict_proba(vec.transform(test["text"]))[:, 1]
+        results[source] = scores(test["label"].to_numpy(), proba)
+        print("  " + fmt(f"held out {source}", results[source]))
+    return results
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", default=os.path.join(HERE, "data", "email_dataset.csv"))
+    ap.add_argument("--model_dir", default=os.path.join(HERE, "models"))
+    ap.add_argument("--skip-rf", action="store_true", help="skip RandomForest (slowest to train)")
+    ap.add_argument("--skip-cross-corpus", action="store_true")
+    args = ap.parse_args()
+
+    df = pd.read_csv(args.data).dropna(subset=["text", "label"])
+    df["label"] = df["label"].astype(int)
+    print(f"Loaded {len(df)} emails: {df['label'].value_counts().to_dict()}")
+
+    train_df, test_df = train_test_split(df, test_size=0.2, random_state=SEED, stratify=df["label"])
+    fit_df, val_df = train_test_split(train_df, test_size=0.125, random_state=SEED, stratify=train_df["label"])
+    print(f"Split: train={len(fit_df)} validation={len(val_df)} test={len(test_df)}")
+
+    vec = make_vectorizer()
+    X_fit = vec.fit_transform(fit_df["text"])
+    X_val = vec.transform(val_df["text"])
+
+    print("\nValidation (used to choose the model):")
+    val_results, fitted, factories = {}, {}, candidates(args.skip_rf)
+    for name, factory in factories.items():
+        t0 = time.time()
+        model = factory().fit(X_fit, fit_df["label"])
+        val_results[name] = scores(val_df["label"].to_numpy(), model.predict_proba(X_val)[:, 1])
+        val_results[name]["train_seconds"] = round(time.time() - t0, 1)
+        fitted[name] = model
+        print("  " + fmt(name, val_results[name]) + f"  [{val_results[name]['train_seconds']}s]")
+
+    best = max(val_results, key=lambda n: val_results[n]["f1"])
+    print(f"\nChosen by validation F1: {best}")
+
+    # Refit the chosen model on train+validation, then score the untouched test split once
+    final_vec = make_vectorizer()
+    X_train = final_vec.fit_transform(train_df["text"])
+    final_model = factories[best]().fit(X_train, train_df["label"])
+    test_proba = final_model.predict_proba(final_vec.transform(test_df["text"]))[:, 1]
+    test_scores = scores(test_df["label"].to_numpy(), test_proba)
+    print("\nTest (scored once):")
+    print("  " + fmt(best, test_scores))
+
+    cross = {}
+    if not args.skip_cross_corpus:
+        print(f"\nCross-corpus check ({best}, one corpus held out at a time):")
+        cross = cross_corpus(df, factories[best])
+
+    os.makedirs(args.model_dir, exist_ok=True)
+    joblib.dump(final_model, os.path.join(args.model_dir, "model.joblib"), compress=3)
+    joblib.dump(final_vec, os.path.join(args.model_dir, "vectorizer.joblib"), compress=3)
+    metrics = {
+        "trained_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "dataset": {"rows": int(len(df)), "labels": {str(k): int(v) for k, v in df["label"].value_counts().items()},
+                    "sources": df["source"].value_counts().to_dict()},
+        "split": {"train": len(fit_df), "validation": len(val_df), "test": len(test_df), "seed": SEED},
+        "vectorizer": {"type": "TF-IDF word 1-2 grams", "max_features": 20000},
+        "validation": val_results,
+        "chosen_model": best,
+        "test": test_scores,
+        "cross_corpus": cross,
+    }
+    with open(os.path.join(args.model_dir, "metrics.json"), "w", encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+    print(f"\nSaved {best} model, vectorizer and metrics.json to {args.model_dir}")
+
+
+if __name__ == "__main__":
+    main()

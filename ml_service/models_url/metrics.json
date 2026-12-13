@@ -1,0 +1,129 @@
+{
+  "trained_at": "2026-12-13 06:23:18 UTC",
+  "input": "hostname only (url_features.url_to_model_input)",
+  "dataset": {
+    "unique_hosts": 219036,
+    "labels": {
+      "0": 134792,
+      "1": 84244
+    }
+  },
+  "split": {
+    "train": 153324,
+    "validation": 21904,
+    "test": 43808,
+    "seed": 42
+  },
+  "validation": {
+    "LogisticRegression": {
+      "accuracy": 0.877,
+      "precision": 0.9137,
+      "recall": 0.7512,
+      "f1": 0.8245,
+      "false_positive_rate": 0.0444,
+      "confusion_matrix": {
+        "tn": 12881,
+        "fp": 598,
+        "fn": 2096,
+        "tp": 6329
+      },
+      "n": 21904,
+      "roc_auc": 0.9209,
+      "train_seconds": 4.8
+    },
+    "RandomForest": {
+      "accuracy": 0.8725,
+      "precision": 0.948,
+      "recall": 0.7074,
+      "f1": 0.8102,
+      "false_positive_rate": 0.0243,
+      "confusion_matrix": {
+        "tn": 13152,
+        "fp": 327,
+        "fn": 2465,
+        "tp": 5960
+      },
+      "n": 21904,
+      "roc_auc": 0.9153,
+      "train_seconds": 552.5
+    }
+  },
+  "chosen_model": "LogisticRegression",
+  "test": {
+    "accuracy": 0.8771,
+    "precision": 0.9179,
+    "recall": 0.7473,
+    "f1": 0.8239,
+    "false_positive_rate": 0.0418,
+    "confusion_matrix": {
+      "tn": 25832,
+      "fp": 1127,
+      "fn": 4257,
+      "tp": 12592
+    },
+    "n": 43808,
+    "roc_auc": 0.9197
+  },
+  "sanity_set": [
+    {
+      "url": "https://www.bbc.com/news/world-asia-india-68000000",
+      "expected": "legitimate",
+      "phishing_probability": 0.081
+    },
+    {
+      "url": "https://docs.python.org/3/library/csv.html",
+      "expected": "legitimate",
+      "phishing_probability": 0.391
+    },
+    {
+      "url": "https://www.amazon.in/dp/B0CX23V2ZK",
+      "expected": "legitimate",
+      "phishing_probability": 0.879
+    },
+    {
+      "url": "https://www.irctc.co.in/nget/train-search",
+      "expected": "legitimate",
+      "phishing_probability": 0.473
+    },
+    {
+      "url": "https://timesofindia.indiatimes.com/india/article123.cms",
+      "expected": "legitimate",
+      "phishing_probability": 0.152
+    },
+    {
+      "url": "https://www.onlinesbi.sbi/",
+      "expected": "legitimate",
+      "phishing_probability": 0.513
+    },
+    {
+      "url": "http://example.org",
+      "expected": "legitimate",
+      "phishing_probability": 0.015
+    },
+    {
+      "url": "http://paypal-login.verify-account.xyz/signin",
+      "expected": "phishing",
+      "phishing_probability": 1.0
+    },
+    {
+      "url": "https://secure-sbi-netbanking.top/login.php",
+      "expected": "phishing",
+      "phishing_probability": 0.994
+    },
+    {
+      "url": "http://192.168.13.7/hdfc/kyc-update",
+      "expected": "phishing",
+      "phishing_probability": 0.982
+    },
+    {
+      "url": "https://appleid.apple.com.account-locked.support/",
+      "expected": "phishing",
+      "phishing_probability": 0.985
+    },
+    {
+      "url": "https://amaz0n-refund-claims.online/",
+      "expected": "phishing",
+      "phishing_probability": 0.979
+    }
+  ]
+}

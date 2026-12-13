@@ -1,0 +1,218 @@
+{
+  "trained_at": "2026-12-13 06:13:04 UTC",
+  "dataset": {
+    "rows": 206713,
+    "labels": {
+      "0": 108189,
+      "1": 98524
+    },
+    "sources": {
+      "TREC_05": 55031,
+      "TREC_07": 53454,
+      "CEAS_08": 38963,
+      "Enron": 29414,
+      "TREC_06": 16350,
+      "SpamAssasin": 5800,
+      "Nigerian_Fraud": 3290,
+      "Ling": 2859,
+      "Nazario": 1552
+    }
+  },
+  "split": {
+    "train": 144698,
+    "validation": 20672,
+    "test": 41343,
+    "seed": 42
+  },
+  "vectorizer": {
+    "type": "TF-IDF word 1-2 grams",
+    "max_features": 20000
+  },
+  "validation": {
+    "LogisticRegression": {
+      "accuracy": 0.9833,
+      "precision": 0.9797,
+      "recall": 0.9854,
+      "f1": 0.9825,
+      "false_positive_rate": 0.0186,
+      "confusion_matrix": {
+        "tn": 10618,
+        "fp": 201,
+        "fn": 144,
+        "tp": 9709
+      },
+      "n": 20672,
+      "roc_auc": 0.9982,
+      "train_seconds": 11.6
+    },
+    "ComplementNB": {
+      "accuracy": 0.9515,
+      "precision": 0.9651,
+      "recall": 0.932,
+      "f1": 0.9483,
+      "false_positive_rate": 0.0307,
+      "confusion_matrix": {
+        "tn": 10487,
+        "fp": 332,
+        "fn": 670,
+        "tp": 9183
+      },
+      "n": 20672,
+      "roc_auc": 0.9901,
+      "train_seconds": 0.2
+    },
+    "RandomForest": {
+      "accuracy": 0.9777,
+      "precision": 0.9772,
+      "recall": 0.976,
+      "f1": 0.9766,
+      "false_positive_rate": 0.0207,
+      "confusion_matrix": {
+        "tn": 10595,
+        "fp": 224,
+        "fn": 236,
+        "tp": 9617
+      },
+      "n": 20672,
+      "roc_auc": 0.9974,
+      "train_seconds": 456.2
+    }
+  },
+  "chosen_model": "LogisticRegression",
+  "test": {
+    "accuracy": 0.984,
+    "precision": 0.9811,
+    "recall": 0.9854,
+    "f1": 0.9832,
+    "false_positive_rate": 0.0173,
+    "confusion_matrix": {
+      "tn": 21263,
+      "fp": 375,
+      "fn": 287,
+      "tp": 19418
+    },
+    "n": 41343,
+    "roc_auc": 0.9984
+  },
+  "cross_corpus": {
+    "CEAS_08": {
+      "accuracy": 0.8402,
+      "precision": 0.9112,
+      "recall": 0.7897,
+      "f1": 0.8461,
+      "false_positive_rate": 0.0964,
+      "confusion_matrix": {
+        "tn": 15622,
+        "fp": 1667,
+        "fn": 4558,
+        "tp": 17116
+      },
+      "n": 38963,
+      "roc_auc": 0.8994
+    },
+    "Enron": {
+      "accuracy": 0.9757,
+      "precision": 0.9693,
+      "recall": 0.9797,
+      "f1": 0.9745,
+      "false_positive_rate": 0.0279,
+      "confusion_matrix": {
+        "tn": 15040,
+        "fp": 432,
+        "fn": 283,
+        "tp": 13659
+      },
+      "n": 29414,
+      "roc_auc": 0.9964
+    },
+    "Ling": {
+      "accuracy": 0.9563,
+      "precision": 0.8297,
+      "recall": 0.9148,
+      "f1": 0.8702,
+      "false_positive_rate": 0.0358,
+      "confusion_matrix": {
+        "tn": 2315,
+        "fp": 86,
+        "fn": 39,
+        "tp": 419
+      },
+      "n": 2859,
+      "roc_auc": 0.983
+    },
+    "Nigerian_Fraud": {
+      "accuracy": 0.9921,
+      "precision": 1.0,
+      "recall": 0.9921,
+      "f1": 0.996,
+      "false_positive_rate": null,
+      "confusion_matrix": {
+        "tn": 0,
+        "fp": 0,
+        "fn": 26,
+        "tp": 3264
+      },
+      "n": 3290
+    },
+    "SpamAssasin": {
+      "accuracy": 0.9029,
+      "precision": 0.7706,
+      "recall": 0.955,
+      "f1": 0.853,
+      "false_positive_rate": 0.1188,
+      "confusion_matrix": {
+        "tn": 3604,
+        "fp": 486,
+        "fn": 77,
+        "tp": 1633
+      },
+      "n": 5800,
+      "roc_auc": 0.9815
+    },
+    "TREC_05": {
+      "accuracy": 0.9383,
+      "precision": 0.9287,
+      "recall": 0.922,
+      "f1": 0.9254,
+      "false_positive_rate": 0.0501,
+      "confusion_matrix": {
+        "tn": 30601,
+        "fp": 1614,
+        "fn": 1780,
+        "tp": 21036
+      },
+      "n": 55031,
+      "roc_auc": 0.9797
+    },
+    "TREC_06": {
+      "accuracy": 0.9385,
+      "precision": 0.8156,
+      "recall": 0.9653,
+      "f1": 0.8841,
+      "false_positive_rate": 0.07,
+      "confusion_matrix": {
+        "tn": 11511,
+        "fp": 867,
+        "fn": 138,
+        "tp": 3834
+      },
+      "n": 16350,
+      "roc_auc": 0.9878
+    },
+    "TREC_07": {
+      "accuracy": 0.9171,
+      "precision": 0.9372,
+      "recall": 0.9088,
+      "f1": 0.9227,
+      "false_positive_rate": 0.0729,
+      "confusion_matrix": {
+        "tn": 22570,
+        "fp": 1774,
+        "fn": 2656,
+        "tp": 26454
+      },
+      "n": 53454,
+      "roc_auc": 0.9751
+    }
+  }
+}

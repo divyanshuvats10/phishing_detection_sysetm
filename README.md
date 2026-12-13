@@ -8,8 +8,8 @@
 
 ### Highlights
 
-- **95.3% accuracy, 0.94 F1:** Random Forest text classifier trained on ~235k labelled samples. It beat Logistic Regression (92.8%) and Multinomial Naive Bayes (85.9%) on the same split (see `ml_service/models/model_comparison.log`).
-- **Separate URL model** alongside the text model, with rule-based heuristics as a fallback.
+- **Email classifier: 98.4% accuracy, 0.983 F1, 1.7% false-positive rate** on a held-out test set of 41k emails (TF-IDF + Logistic Regression, trained on 207k deduplicated emails from 9 public corpora). It beat Random Forest (F1 0.977, 40× slower to train) and Naive Bayes (0.948) on a separate validation split. Tested on a corpus it never saw, F1 ranges from 0.85 to 0.97. Details in [Model evaluation](#-model-evaluation).
+- **URL classifier** scoring the hostname (character n-grams), designed to avoid a known shortcut in the PhiUSIIL dataset. Allowlist and heuristics run in front of it, and VirusTotal alongside.
 - **4 Docker services** (React client, Node API, Flask ML service, MongoDB) started with one `docker compose up`.
 - **Hands-free email scanning:** forward a suspicious email to the project's inbox and get an HTML threat report back.
 
@@ -21,7 +21,7 @@ flowchart LR
     M[Gmail inbox] -->|poll Gmail API| W[Mail worker<br/>Node.js]
     C -->|REST + JWT| S[Node.js / Express API]
     W --> S
-    S -->|POST /analyze| ML[Flask ML service<br/>Random Forest + URL model]
+    S -->|POST /analyze| ML[Flask ML service<br/>email + URL classifiers]
     S -->|lookup| VT[VirusTotal / HIBP]
     S <-->|ScanLog, users| DB[(MongoDB)]
     W -->|HTML threat report| M
@@ -33,7 +33,7 @@ PhishCease is a comprehensive, full-stack application designed to detect and rep
 ## 🚀 Features
 
 - **Real-Time Threat Analysis:** Submit URLs, emails, or messages for instant analysis.
-- **Custom Local Machine Learning:** Dedicated Python microservice utilizing a Random Forest model trained locally on 235k entries to accurately classify text and URL threats.
+- **Custom Local Machine Learning:** Dedicated Python microservice with two scikit-learn classifiers trained locally: one for email/message text (207k emails) and one for URLs (219k hostnames).
 - **Automated Threat Intelligence Mailbox:** A zero-touch asynchronous Node.js worker that monitors a Gmail inbox via the Gmail REST API, automatically scans incoming emails, and replies with formatted HTML threat reports.
 - **Interactive Dashboard:** View historical scan logs, data visualizations, and overall security posture.
 - **Educational Module:** A comprehensive 7-Module Cybersecurity Education Series to train users on recognizing advanced threats (AI Deepfakes, Vishing, etc.).
@@ -53,9 +53,46 @@ PhishCease is a comprehensive, full-stack application designed to detect and rep
 
 1. The user submits suspicious content via the **React Frontend**, OR forwards an email to the **Automated Threat Mailbox**.
 2. The **Node.js Backend** receives the payload and logs a preliminary `ScanLog` to **MongoDB**.
-3. The backend forwards the content to the **Python ML Microservice** for deep predictive analysis (Random Forest evaluation).
+3. The backend forwards the content to the **Python ML Microservice** for deep predictive analysis (email and URL classifiers).
 4. The backend concurrently queries **Threat Intelligence APIs** (e.g., VirusTotal) for existing vulnerability reports.
 5. All insights are consolidated, updated in the database, and returned to the user's dashboard (or emailed back automatically via the Gmail REST API).
+
+## 📊 Model evaluation
+
+Both models are retrained with `ml_service/build_email_dataset.py`, `train.py` and `train_url.py`. Each run writes its full numbers to `metrics.json` next to the model. Models are chosen on a validation split; the test split is scored once, afterwards.
+
+### Email / message text
+
+| | Accuracy | Precision | Recall | F1 | Legit mail flagged (FPR) |
+|---|---|---|---|---|---|
+| **Logistic Regression** (chosen), test set n=41,343 | **98.4%** | 98.1% | 98.5% | **0.983** | **1.7%** |
+| Random Forest, validation | 97.8% | 97.7% | 97.6% | 0.977 | 2.1% |
+| Complement Naive Bayes, validation | 95.2% | 96.5% | 93.2% | 0.948 | 3.1% |
+
+**Cross-corpus check.** The model is retrained with one whole corpus left out, then scored on that corpus. This is closer to meeting a new organisation's mail:
+
+| Held-out corpus | F1 | Recall | FPR |
+|---|---|---|---|
+| Enron | 0.97 | 98.0% | 2.8% |
+| TREC 2005 | 0.93 | 92.2% | 5.0% |
+| TREC 2007 | 0.92 | 90.9% | 7.3% |
+| TREC 2006 | 0.88 | 96.5% | 7.0% |
+| Ling | 0.87 | 91.5% | 3.6% |
+| SpamAssassin | 0.85 | 95.5% | 11.9% |
+| CEAS 2008 | 0.85 | 79.0% | 9.6% |
+
+**Limits:** most corpora label *spam* as positive, not phishing specifically, so the model detects malicious or unwanted email in general. The corpora are 2000s–2008 era, so the cross-corpus numbers are a better guide to real-world performance than the 98%.
+
+> **Data fix (Dec 2026):** an earlier prep script overwrote each corpus's own labels with one label per file (e.g. all of Enron → legitimate, all of CEAS → phishing), mislabelling ~100k emails. The previous 95.3% Random Forest figure was measured on those labels and has been withdrawn. `build_email_dataset.py` keeps the original labels and removes duplicates.
+
+### URLs
+
+| | Accuracy | Precision | Recall | F1 | FPR |
+|---|---|---|---|---|---|
+| **Logistic Regression** on hostnames (chosen), test set n=43,808 | **87.7%** | 91.8% | 74.7% | **0.824** | 4.2% |
+| Random Forest on hostnames, validation | 87.3% | 94.8% | 70.7% | 0.810 | 2.4% |
+
+**Why hostnames only:** in PhiUSIIL, every legitimate URL is a bare `https://www.<domain>` homepage: 0% have a path, 100% use https and start with `www.`. The earlier whole-URL model reported 99.8% accuracy by learning "has a path → phishing". It scored `https://www.bbc.com` as 0% phishing but a BBC article as 99.5%. Scoring the hostname removes that shortcut. The model still catches lookalike and throwaway domains (`paypal-login.verify-account.xyz` 100%, `appleid.apple.com.account-locked.support` 98.5%, raw IP addresses 98%). It is less sure about some legitimate domains it hasn't seen (`amazon.in` 88%), which is why the allowlist and VirusTotal sit alongside it. Real-world sanity checks are in `ml_service/models_url/metrics.json`.
 
 ## ⚙️ Prerequisites
 
