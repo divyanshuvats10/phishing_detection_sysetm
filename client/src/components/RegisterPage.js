@@ -42,7 +42,7 @@ export default function RegisterPage() {
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
       <div className="pane" style={{ width: '100%', maxWidth: '400px' }}>
         <div className="panel-bar">
-          <span className="panel-title">// user_auth_register</span>
+          <span className="panel-title">user_auth_register</span>
           <div className="window-dots" aria-hidden>
             <span /><span /><span />
           </div>

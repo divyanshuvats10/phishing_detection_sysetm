@@ -144,7 +144,7 @@ export default function AdventureGame() {
     return (
       <div className="simulator-container pane">
         <div className="panel-bar">
-          <span className="panel-title">// incident_simulator.exe</span>
+          <span className="panel-title">incident_simulator.exe</span>
           <div className="window-dots" aria-hidden>
             <span /><span /><span />
           </div>
@@ -176,7 +176,7 @@ export default function AdventureGame() {
   return (
     <div className="simulator-container pane">
       <div className="panel-bar">
-        <span className="panel-title">// {activeScenarioId} :: node_{currentNodeId}</span>
+        <span className="panel-title">{activeScenarioId} :: node_{currentNodeId}</span>
         <div className="window-dots" aria-hidden>
           <span /><span /><span />
         </div>

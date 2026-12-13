@@ -1,22 +1,25 @@
 import React from 'react';
 
+// Must match ml_service/analysis.py: score > 70 phishing, > 40 suspicious, otherwise clean.
+const WARN_AT = 40;
+const DANGER_AT = 70;
+
 function prettyJSON(obj) {
   try { return JSON.stringify(obj, null, 2); } catch (e) { return String(obj); }
 }
 
 function verdictLevel(result) {
   const key = String(result || '').toLowerCase();
-  if (key === 'phishing' || key.includes('phish')) return 'danger';
-  if (key === 'legitimate' || key.includes('legit') || key.includes('safe') || key.includes('benign')) return 'safe';
+  if (key.includes('phish')) return 'danger';
+  if (key.includes('legit') || key.includes('safe') || key.includes('benign') || key.includes('clean')) return 'safe';
   return 'warn';
 }
 
-function verdictLabel(result) {
-  const level = verdictLevel(result);
-  if (level === 'danger') return 'THREAT DETECTED';
-  if (level === 'safe')   return 'CLEAN';
-  return 'SUSPICIOUS';
-}
+const VERDICT_TEXT = {
+  danger: { label: 'Phishing detected', sub: 'Do not open, click or reply.' },
+  warn:   { label: 'Suspicious',        sub: 'Some signals are off. Verify the sender another way.' },
+  safe:   { label: 'Looks clean',       sub: 'No strong phishing signals found.' },
+};
 
 function vtLevelClass(vtVerdict) {
   const v = String(vtVerdict || '').toLowerCase();
@@ -28,66 +31,174 @@ function vtLevelClass(vtVerdict) {
 
 function scoreLevel(score) {
   if (score == null) return 'neutral';
-  if (score >= 70) return 'danger';
-  if (score >= 35) return 'warn';
+  if (score > DANGER_AT) return 'danger';
+  if (score > WARN_AT) return 'warn';
   return 'safe';
 }
 
+function methodLabel(explain, inputType) {
+  switch (explain?.method) {
+    case 'trained_model':
+      return inputType === 'url'
+        ? 'hostname char n-grams + logistic regression'
+        : 'tf-idf + logistic regression';
+    case 'allowlist':     return 'domain allowlist';
+    default:              return 'rule-based heuristics';
+  }
+}
+
 const VerdictIcon = ({ level }) => {
+  const common = { width: 28, height: 28, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (level === 'safe') return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-      <polyline points="22 4 12 14.01 9 11.01"/>
-    </svg>
+    <svg {...common}><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" /><path d="M9 12l2 2 4-4" /></svg>
   );
   if (level === 'danger') return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="12" cy="12" r="10"/>
-      <line x1="15" y1="9" x2="9" y2="15"/>
-      <line x1="9" y1="9" x2="15" y2="15"/>
-    </svg>
+    <svg {...common}><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" /><path d="M14.5 9.5l-5 5M9.5 9.5l5 5" /></svg>
   );
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
-      <line x1="12" y1="9" x2="12" y2="13"/>
-      <line x1="12" y1="17" x2="12.01" y2="17"/>
-    </svg>
+    <svg {...common}><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /><path d="M12 9v4M12 17h.01" /></svg>
   );
 };
 
-const DownloadIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
-    <polyline points="7 10 12 15 17 10"/>
-    <line x1="12" y1="15" x2="12" y2="3"/>
-  </svg>
-);
-
 const ExternalIcon = () => (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
-    <polyline points="15 3 21 3 21 9"/>
-    <line x1="10" y1="14" x2="21" y2="3"/>
+  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6" />
+    <polyline points="15 3 21 3 21 9" />
+    <line x1="10" y1="14" x2="21" y2="3" />
   </svg>
 );
 
 function IdleState() {
-  const cells = Array.from({ length: 18 }, (_, i) => ({
-    lit: [1, 3, 5, 8, 11, 14, 16].includes(i),
-    cls: i % 5 === 0 ? ' c2' : i % 3 === 0 ? ' c3' : '',
-  }));
-
   return (
     <div className="result-idle">
-      <div className="idle-grid">
-        {cells.map((c, i) => (
-          <div key={i} className={`idle-cell${c.lit ? ' lit' + c.cls : ''}`} />
-        ))}
+      <div className="radar" aria-hidden="true">
+        <span className="radar__sweep" />
+        <span className="radar__blip" />
       </div>
-      <span className="idle-text">
-        awaiting input<span className="blink">_</span>
-      </span>
+      <p className="idle-text">awaiting target<span className="blink">_</span></p>
+      <p className="idle-hint">Results appear here: verdict, risk score and what each engine found.</p>
+    </div>
+  );
+}
+
+const SCAN_STEPS = {
+  url: ['parsing url → hostname', 'ml.url  hostname char n-grams', 'allowlist lookup', 'virustotal url report'],
+  email: ['parsing headers + body', 'ml.email  tf-idf + logistic regression', 'extracting embedded links', 'virustotal lookups per link'],
+  attachment: ['reading file', 'uploading to virustotal', 'waiting for engine verdicts'],
+};
+
+function ScanningState({ type }) {
+  const steps = SCAN_STEPS[type] || SCAN_STEPS.url;
+  return (
+    <div className="scanning" role="status">
+      <div className="scanning__bar" aria-hidden="true"><span /></div>
+      <ol className="scanning__steps">
+        {steps.map((s, i) => (
+          <li key={s} style={{ animationDelay: `${i * 0.45}s` }}>
+            <span className="scanning__ok" style={{ animationDelay: `${i * 0.45 + 0.4}s` }}>[ok]</span> {s}
+          </li>
+        ))}
+        <li style={{ animationDelay: `${steps.length * 0.45}s` }}>
+          aggregating risk score<span className="blink">_</span>
+        </li>
+      </ol>
+    </div>
+  );
+}
+
+function RiskMeter({ score }) {
+  const value = Math.max(0, Math.min(100, Number(score) || 0));
+  const level = scoreLevel(score);
+  return (
+    <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}
+      aria-label={`Risk score ${value} out of 100`}>
+      <div className="meter__track">
+        <span className="meter__zone meter__zone--safe"   style={{ width: `${WARN_AT}%` }} />
+        <span className="meter__zone meter__zone--warn"   style={{ width: `${DANGER_AT - WARN_AT}%` }} />
+        <span className="meter__zone meter__zone--danger" style={{ width: `${100 - DANGER_AT}%` }} />
+        <span className={`meter__fill ${level}`} style={{ width: `${value}%` }} />
+        <span className="meter__needle" style={{ left: `${value}%` }} />
+      </div>
+      <div className="meter__scale" aria-hidden="true">
+        <span style={{ left: 0 }}>0</span>
+        <span style={{ left: `${WARN_AT}%` }}>{WARN_AT}</span>
+        <span style={{ left: `${DANGER_AT}%` }}>{DANGER_AT}</span>
+        <span style={{ left: '100%' }}>100</span>
+      </div>
+      <div className="meter__legend" aria-hidden="true">
+        <span className="safe">clean</span>
+        <span className="warn">suspicious</span>
+        <span className="danger">phishing</span>
+      </div>
+    </div>
+  );
+}
+
+function ProbBar({ value, level }) {
+  return (
+    <div className="prob">
+      <div className="prob__track"><span className={`prob__fill ${level}`} style={{ width: `${value}%` }} /></div>
+      <span className="prob__val">{value}%</span>
+    </div>
+  );
+}
+
+function MlCard({ ml, inputType }) {
+  const ex = ml.explain || {};
+  const level = verdictLevel(ml.classification);
+  const chip = ml.classification === 'phishing' ? 'phishing' : ml.classification === 'unknown' ? 'suspicious' : 'clean';
+  return (
+    <div className="engine">
+      <div className="engine__head">
+        <span className="engine__name">ml model</span>
+        <span className={`verdict-chip ${level}`}>{chip}</span>
+      </div>
+      <p className="engine__method">{methodLabel(ex, inputType)}</p>
+      {ex.method === 'trained_model' ? (
+        <dl className="engine__rows">
+          <div><dt>phishing</dt><dd><ProbBar value={ex.phishing_probability ?? 0} level="danger" /></dd></div>
+          <div><dt>legitimate</dt><dd><ProbBar value={ex.legitimate_probability ?? 0} level="safe" /></dd></div>
+        </dl>
+      ) : (
+        <p className="engine__note">{ex.message || 'No trained model loaded; scored with keyword and structure rules.'}</p>
+      )}
+    </div>
+  );
+}
+
+function VtCard({ vt }) {
+  const s = vt.stats;
+  return (
+    <div className="engine">
+      <div className="engine__head">
+        <span className="engine__name">virustotal</span>
+        {vt.summary
+          ? <span className={`verdict-chip ${vtLevelClass(vt.summary.verdict)}`}>{vt.summary.label}</span>
+          : <span className="verdict-chip neutral">n/a</span>}
+      </div>
+      {vt.summary ? (
+        <>
+          <p className="engine__method">{vt.summary.shortMessage}</p>
+          {s && (
+            <div className="vt-stats">
+              <div className={`vt-stat ${s.malicious > 0 ? 'danger' : ''}`}><b>{s.malicious}</b><span>malicious</span></div>
+              <div className={`vt-stat ${s.suspicious > 0 ? 'warn' : ''}`}><b>{s.suspicious}</b><span>suspicious</span></div>
+              <div className="vt-stat"><b>{(s.harmless ?? 0) + (s.undetected ?? 0)}</b><span>harmless</span></div>
+              {s.timeout > 0 && <div className="vt-stat"><b>{s.timeout}</b><span>timeout</span></div>}
+            </div>
+          )}
+          {vt.summary.detail && <p className="engine__note">{vt.summary.detail}</p>}
+        </>
+      ) : (
+        <p className="engine__note">{vt.userMessage || 'No VirusTotal result.'}</p>
+      )}
+      {vt.hint && <p className="engine__hint">{vt.hint}</p>}
+      {vt.permalink && (
+        <a className="engine__link" href={vt.permalink} target="_blank" rel="noopener noreferrer">
+          full report <ExternalIcon />
+        </a>
+      )}
     </div>
   );
 }
@@ -104,215 +215,97 @@ function download(result) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResultView({ result }) {
+export default function ResultView({ result, scanning }) {
+  if (scanning) return <ScanningState type={scanning} />;
   if (!result) return <IdleState />;
 
   const log   = result.log || {};
-  const vt    = log.meta && log.meta.virusTotal;
-  const ml    = log.meta && log.meta.ml;
+  const meta  = log.meta || {};
+  const vt    = meta.virusTotal;
+  const ml    = meta.ml;
+  const links = meta.extractedUrls || [];
   const level = verdictLevel(log.result);
   const score = log.riskScore;
-  const sLvl  = scoreLevel(score);
+  const text  = VERDICT_TEXT[level];
 
-  const now = new Date();
-  const ts  = [now.getHours(), now.getMinutes(), now.getSeconds()]
-    .map(n => String(n).padStart(2, '0')).join(':');
+  const ts = new Date(log.createdAt || Date.now()).toLocaleTimeString([], { hour12: false });
 
   return (
-    <div className="result-view">
+    <div className={`result-view result-view--${level}`}>
 
-      {/* ── Verdict header ── */}
-      <div className="verdict">
-        <div className={`verdict-header ${level}`}>
-          <VerdictIcon level={level} />
-          {verdictLabel(log.result)}
+      <div className={`verdict ${level}`}>
+        <span className="verdict__icon"><VerdictIcon level={level} /></span>
+        <div className="verdict__text">
+          <p className="verdict__label">{text.label}</p>
+          <p className="verdict__sub">{text.sub}</p>
         </div>
-        <div className="verdict-body">
-          <div className={`verdict-score ${sLvl}`}>
-            {score ?? '—'}
-            <span className="verdict-score-denom">/100</span>
-          </div>
-          <div className="verdict-desc">
-            risk score · {log.inputType ?? '—'}
-          </div>
-          <div className="score-bar-wrap">
-            <div
-              className={`score-bar-fill ${sLvl}`}
-              style={{ width: `${score ?? 0}%` }}
-            />
-          </div>
+        <div className="verdict__score">
+          <span className="verdict__num">{score ?? '—'}</span>
+          <span className="verdict__den">/100 risk</span>
         </div>
       </div>
 
-      {/* ── ML Model block ── */}
-      {ml && (
-        <div className="vt-block" style={{ marginBottom: '1.5rem' }}>
-          <div className="section-header">
-            <span className="section-title">// local ml analysis</span>
-          </div>
+      <RiskMeter score={score} />
 
-          <div className="vt-verdict-row">
-            <span className={`verdict-chip ${verdictLevel(ml.classification)}`}>
-              {ml.classification === 'phishing' ? 'Phishing' : ml.classification === 'unknown' ? 'Suspicious' : 'Clean'}
-            </span>
-            <span className="vt-short-msg">
-              {ml.explain?.method === 'trained_model' 
-                ? `Model is ${Math.max(ml.explain.phishing_probability || 0, ml.explain.legitimate_probability || 0)}% confident.` 
-                : ml.explain?.method === 'allowlist'
-                ? ml.explain.message
-                : 'Rule-based heuristic analysis.'}
-            </span>
-          </div>
-          
-          {ml.explain?.method === 'trained_model' && (
-            <div className="vt-stats-grid" style={{ marginTop: '0.75rem' }}>
-              <div className={`vt-stat ${ml.explain.phishing_probability > 50 ? 'bad' : 'neutral'}`}>
-                <span className="vt-stat-val">{ml.explain.phishing_probability}%</span>
-                <span className="vt-stat-lbl">phish prob.</span>
-              </div>
-              <div className={`vt-stat ${ml.explain.legitimate_probability > 50 ? 'safe' : 'neutral'}`}>
-                <span className="vt-stat-val">{ml.explain.legitimate_probability}%</span>
-                <span className="vt-stat-lbl">clean prob.</span>
-              </div>
-            </div>
-          )}
+      {(ml || vt) && (
+        <div className="engines">
+          {ml && <MlCard ml={ml} inputType={log.inputType} />}
+          {vt && <VtCard vt={vt} />}
         </div>
       )}
 
-      {/* ── VirusTotal block ── */}
-      {vt && (
-        <div className="vt-block">
-          <div className="section-header">
-            <span className="section-title">// virustotal</span>
-            {vt.permalink && (
-              <a
-                href={vt.permalink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="vt-ext-link"
-              >
-                full report <ExternalIcon />
-              </a>
-            )}
+      {links.length > 0 && (
+        <div className="block">
+          <div className="block__head">
+            <span className="block__title">extracted links</span>
+            <span className="block__count">{links.length}</span>
           </div>
-
-          {vt.summary && (
-            <>
-              <div className="vt-verdict-row">
-                <span className={`verdict-chip ${vtLevelClass(vt.summary.verdict)}`}>
-                  {vt.summary.label}
-                </span>
-                <span className="vt-short-msg">{vt.summary.shortMessage}</span>
-              </div>
-
-              {vt.summary.detail && (
-                <p className="vt-detail">{vt.summary.detail}</p>
-              )}
-
-              {vt.stats && (
-                <div className="vt-stats-grid">
-                  <div className={`vt-stat ${vt.stats.malicious > 0 ? 'bad' : 'neutral'}`}>
-                    <span className="vt-stat-val">{vt.stats.malicious}</span>
-                    <span className="vt-stat-lbl">malicious</span>
-                  </div>
-                  <div className={`vt-stat ${vt.stats.suspicious > 0 ? 'warn' : 'neutral'}`}>
-                    <span className="vt-stat-val">{vt.stats.suspicious}</span>
-                    <span className="vt-stat-lbl">suspicious</span>
-                  </div>
-                  <div className="vt-stat neutral">
-                    <span className="vt-stat-val">
-                      {(vt.stats.harmless ?? 0) + (vt.stats.undetected ?? 0)}
+          <ul className="link-list">
+            {links.map((eu, i) => (
+              <li key={i}>
+                <code className="link-list__url">{eu.url}</code>
+                <div className="link-list__chips">
+                  <span className={`verdict-chip ${verdictLevel(eu.result)}`}>ml {eu.result} · {eu.score}</span>
+                  {eu.virusTotal?.summary && (
+                    <span className={`verdict-chip ${vtLevelClass(eu.virusTotal.summary.verdict)}`}>
+                      vt {eu.virusTotal.summary.label}
                     </span>
-                    <span className="vt-stat-lbl">harmless</span>
-                  </div>
-                  {vt.stats.timeout > 0 && (
-                    <div className="vt-stat neutral">
-                      <span className="vt-stat-val">{vt.stats.timeout}</span>
-                      <span className="vt-stat-lbl">timeout</span>
-                    </div>
                   )}
                 </div>
-              )}
-            </>
-          )}
-
-          {!vt.summary && vt.userMessage && (
-            <p className="vt-user-msg">{vt.userMessage}</p>
-          )}
-
-          {vt.hint && <p className="vt-hint">{vt.hint}</p>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
-      {/* ── Extracted URLs block ── */}
-      {log.meta && log.meta.extractedUrls && log.meta.extractedUrls.length > 0 && (
-        <div className="vt-block">
-          <div className="section-header">
-            <span className="section-title">// extracted links</span>
-          </div>
-          {log.meta.extractedUrls.map((eu, i) => (
-            <div key={i} style={{ marginBottom: '1rem', paddingBottom: '1rem', borderBottom: i < log.meta.extractedUrls.length - 1 ? '1px solid var(--border)' : 'none' }}>
-              <div style={{ wordBreak: 'break-all', marginBottom: '8px', color: 'var(--text)' }}>
-                <strong>{eu.url}</strong>
-              </div>
-              <div className="vt-verdict-row" style={{ marginTop: '4px' }}>
-                <span className={`verdict-chip ${verdictLevel(eu.result)}`}>
-                  ML: {eu.result.toUpperCase()} ({eu.score}/100)
-                </span>
-              </div>
-              {eu.virusTotal && eu.virusTotal.summary && (
-                <div className="vt-verdict-row" style={{ marginTop: '8px' }}>
-                  <span className={`verdict-chip ${vtLevelClass(eu.virusTotal.summary.verdict)}`}>
-                    VT: {eu.virusTotal.summary.label}
-                  </span>
-                  <span className="vt-short-msg">{eu.virusTotal.summary.shortMessage}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ── Activity log ── */}
-      <div className="log-block">
-        <div className="log-line">
-          <span className="log-ts">[{ts}]</span>
-          <span className="log-msg ok">scan complete</span>
-        </div>
-        <div className="log-line">
-          <span className="log-ts">[{ts}]</span>
-          <span className={`log-msg ${level === 'danger' ? 'err' : level === 'warn' ? 'warn' : 'ok'}`}>
-            classification → {log.result ?? 'unknown'}
-          </span>
-        </div>
-        {vt?.stats && (
-          <div className="log-line">
-            <span className="log-ts">[{ts}]</span>
-            <span className="log-msg">
-              vt engines: {vt.stats.malicious}M / {vt.stats.suspicious}S / {(vt.stats.harmless ?? 0) + (vt.stats.undetected ?? 0)}H
-            </span>
-          </div>
+      <div className="log-block" aria-label="Scan log">
+        <div className="log-line"><span className="log-ts">[{ts}]</span><span className="log-msg">input type → {log.inputType ?? 'unknown'}</span></div>
+        {ml && (
+          <div className="log-line"><span className="log-ts">[{ts}]</span><span className="log-msg">ml → {ml.classification} ({methodLabel(ml.explain, log.inputType)})</span></div>
         )}
+        {vt?.stats && (
+          <div className="log-line"><span className="log-ts">[{ts}]</span>
+            <span className="log-msg">vt → {vt.stats.malicious} malicious / {vt.stats.suspicious} suspicious</span></div>
+        )}
+        <div className="log-line"><span className="log-ts">[{ts}]</span>
+          <span className={`log-msg ${level === 'danger' ? 'err' : level === 'warn' ? 'warn' : 'ok'}`}>
+            verdict → {log.result ?? 'unknown'} · score {score ?? '—'}
+          </span></div>
       </div>
 
-      {/* ── Raw sections ── */}
       <details className="raw-section">
-        <summary className="raw-summary">// meta</summary>
-        <pre className="raw-pre">{prettyJSON(log.meta)}</pre>
-      </details>
-
-      <details className="raw-section">
-        <summary className="raw-summary">// full response</summary>
+        <summary className="raw-summary">raw response</summary>
         <pre className="raw-pre">{prettyJSON(result)}</pre>
       </details>
 
-      {/* ── Download ── */}
-      <div className="row">
+      <div className="row row--end">
         <button type="button" className="btn-download" onClick={() => download(result)}>
-          <DownloadIcon /> Download JSON
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          export json
         </button>
       </div>
-
     </div>
   );
 }

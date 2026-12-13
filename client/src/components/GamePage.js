@@ -90,7 +90,7 @@ export default function GamePage() {
   if (gameState === 'start') {
     return (
       <div className="game-pane pane">
-        <div className="panel-bar"><span className="panel-title">// phish_hunter.exe</span></div>
+        <div className="panel-bar"><span className="panel-title">phish_hunter.exe</span></div>
         <div className="panel-body flex-center col">
           <h1 className="game-title">PHISH HUNTER</h1>
           <p className="game-subtitle">THREAT IDENTIFICATION SIMULATOR v1.0</p>
@@ -109,7 +109,7 @@ export default function GamePage() {
   if (gameState === 'end') {
     return (
       <div className="game-pane pane">
-        <div className="panel-bar"><span className="panel-title">// phish_hunter_results.exe</span></div>
+        <div className="panel-bar"><span className="panel-title">phish_hunter_results.exe</span></div>
         <div className="panel-body flex-center col">
           <h1 className="game-title">SIMULATION COMPLETE</h1>
           <div className="final-score-box">
@@ -145,7 +145,7 @@ export default function GamePage() {
 
       <div className={`game-pane pane ${gameState === 'feedback' ? (lastAnswerCorrect ? 'border-safe' : 'border-danger') : ''}`}>
         <div className="panel-bar">
-          <span className="panel-title">// intercept_target_{currentScenario.type.toLowerCase()}</span>
+          <span className="panel-title">intercept_target_{currentScenario.type.toLowerCase()}</span>
           <div className="timer-bar-wrap">
             <div 
               className={`timer-bar-fill ${timeLeft <= 5 ? 'timer-danger' : ''}`} 

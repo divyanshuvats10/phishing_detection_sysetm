@@ -109,7 +109,7 @@ export default function AdminDashboard() {
   if (user?.role !== 'admin') {
     return (
       <div className="pane">
-        <div className="panel-bar"><span className="panel-title">// access_denied</span></div>
+        <div className="panel-bar"><span className="panel-title">access_denied</span></div>
         <div className="panel-body"><div className="error">UNAUTHORIZED. Admin clearance required.</div></div>
       </div>
     );
@@ -118,7 +118,7 @@ export default function AdminDashboard() {
   return (
     <div className="pane" style={{ minHeight: '600px' }}>
       <div className="panel-bar">
-        <span className="panel-title">// global_oversight</span>
+        <span className="panel-title">global_oversight</span>
         <div className="window-dots" aria-hidden>
           <span /><span /><span />
         </div>

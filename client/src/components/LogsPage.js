@@ -1,6 +1,26 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { API_BASE } from '../config';
+
+// Same thresholds as the ML service and ResultView: > 70 phishing, > 40 suspicious.
+function scoreClass(score) {
+  if (score > 70) return 'text-danger';
+  if (score > 40) return 'text-warn';
+  return 'text-safe';
+}
+
+function Shell({ children }) {
+  return (
+    <>
+      <header className="page-head">
+        <h1>scan history</h1>
+        <p>Everything scanned from this session or account, newest first. Click a target to see it in full.</p>
+      </header>
+      {children}
+    </>
+  );
+}
 
 export default function LogsPage() {
   const [logs, setLogs] = useState([]);
@@ -16,10 +36,10 @@ export default function LogsPage() {
   useEffect(() => {
     const headers = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    
+
     let url = `${API_BASE}/api/logs`;
     if (!token && guestSessionId) {
-      url += `?guestSessionId=${guestSessionId}`;
+      url += `?guestSessionId=${encodeURIComponent(guestSessionId)}`;
     }
 
     fetch(url, { headers })
@@ -36,94 +56,105 @@ export default function LogsPage() {
         setError(err.message);
         setLoading(false);
       });
-  }, []);
+  }, [token, guestSessionId]);
 
   if (loading) {
     return (
-      <div className="pane">
-        <div className="panel-bar">
-          <span className="panel-title">// logs_loading</span>
+      <Shell>
+        <div className="pane">
+          <div className="panel-body" style={{ minHeight: 260, display: 'grid', placeItems: 'center' }}>
+            <div className="spinner" role="status" aria-label="Loading scan history" />
+          </div>
         </div>
-        <div className="panel-body" style={{ minHeight: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="spinner" />
-        </div>
-      </div>
+      </Shell>
     );
   }
 
   if (error) {
     return (
-      <div className="pane">
-        <div className="panel-bar">
-          <span className="panel-title">// logs_error</span>
-        </div>
-        <div className="panel-body">
-          <div className="error">{error}</div>
-        </div>
-      </div>
+      <Shell>
+        <div className="error" role="alert">{error}</div>
+      </Shell>
     );
   }
 
+  const counts = logs.reduce((acc, l) => {
+    acc[l.result] = (acc[l.result] || 0) + 1;
+    return acc;
+  }, {});
+
   return (
-    <div className="pane">
-      <div className="panel-bar">
-        <span className="panel-title">// scan_history</span>
-        <div className="window-dots" aria-hidden>
-          <span /><span /><span />
+    <Shell>
+      <div className="stat-tiles">
+        <div className="stat-tile"><div className="stat-tile__val">{logs.length}</div><div className="stat-tile__lbl">total scans</div></div>
+        <div className="stat-tile stat-tile--danger"><div className="stat-tile__val">{counts.phishing || 0}</div><div className="stat-tile__lbl">phishing</div></div>
+        <div className="stat-tile stat-tile--warn"><div className="stat-tile__val">{counts.unknown || 0}</div><div className="stat-tile__lbl">suspicious</div></div>
+        <div className="stat-tile stat-tile--safe"><div className="stat-tile__val">{counts.legitimate || 0}</div><div className="stat-tile__lbl">clean</div></div>
+      </div>
+
+      <section className="pane" aria-labelledby="logs-title">
+        <div className="panel-bar">
+          <span className="panel-title" id="logs-title">scan_history</span>
+          <span className="panel-meta">{logs.length} rows</span>
         </div>
-      </div>
-      <div className="panel-body" style={{ padding: '0' }}>
-        {logs.length === 0 ? (
-          <div className="idle-text" style={{ textAlign: 'center', padding: '40px' }}>
-            NO LOGS FOUND IN DATABASE
-          </div>
-        ) : (
-          <div className="logs-table-wrap">
-            <table className="logs-table">
-              <thead>
-                <tr>
-                  <th>TIMESTAMP</th>
-                  <th>TYPE</th>
-                  <th>TARGET</th>
-                  <th>RESULT</th>
-                  <th>SCORE</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map(log => (
-                  <tr key={log._id}>
-                    <td>{new Date(log.createdAt).toLocaleString()}</td>
-                    <td style={{ textTransform: 'uppercase', color: 'var(--text2)' }}>{log.inputType}</td>
-                    <td 
-                      className="log-target" 
-                      title={log.raw}
-                      onClick={() => toggleExpand(log._id)}
-                      style={{ 
-                        cursor: 'pointer', 
-                        whiteSpace: expandedLogs[log._id] ? 'pre-wrap' : 'nowrap',
-                        wordBreak: expandedLogs[log._id] ? 'break-all' : 'normal',
-                        maxWidth: expandedLogs[log._id] ? 'none' : '300px'
-                      }}
-                    >
-                      {expandedLogs[log._id] || log.raw.length <= 50 ? log.raw : log.raw.substring(0, 50) + '...'}
-                    </td>
-                    <td>
-                      <span className={`log-badge log-${log.result}`}>
-                        {log.result}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={log.riskScore > 50 ? 'text-danger' : log.riskScore > 20 ? 'text-warn' : 'text-safe'}>
-                        {log.riskScore}/100
-                      </span>
-                    </td>
+        <div className="panel-body" style={{ padding: 0 }}>
+          {logs.length === 0 ? (
+            <div className="empty-state">
+              <p className="idle-text">no scans yet<span className="blink">_</span></p>
+              <Link to="/" className="btn-solid">run your first scan</Link>
+            </div>
+          ) : (
+            <div className="logs-table-wrap">
+              <table className="logs-table">
+                <thead>
+                  <tr>
+                    <th scope="col">time</th>
+                    <th scope="col">type</th>
+                    <th scope="col">target</th>
+                    <th scope="col">verdict</th>
+                    <th scope="col">risk</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
+                </thead>
+                <tbody>
+                  {logs.map(log => {
+                    const open = !!expandedLogs[log._id];
+                    const raw = String(log.raw || '');
+                    const short = raw.startsWith('data:') ? '[file upload]' : raw;
+                    return (
+                      <tr key={log._id}>
+                        <td className="log-time">{new Date(log.createdAt).toLocaleString([], { hour12: false })}</td>
+                        <td className="log-type">{log.inputType}</td>
+                        <td className="log-target" style={open ? { maxWidth: 'none' } : undefined}>
+                          <button
+                            type="button"
+                            className={`log-target-btn${open ? ' is-open' : ''}`}
+                            title={open ? 'Collapse' : short}
+                            aria-expanded={open}
+                            onClick={() => toggleExpand(log._id)}
+                          >
+                            {open ? short : (short.length > 70 ? short.slice(0, 70) + '…' : short)}
+                          </button>
+                        </td>
+                        <td>
+                          <span className={`log-badge log-${log.result}`}>
+                            {{ unknown: 'suspicious', legitimate: 'clean' }[log.result] || log.result}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`score-cell ${scoreClass(log.riskScore)}`}>
+                            <span className="score-cell__bar"><span style={{ width: `${log.riskScore || 0}%` }} /></span>
+                            <span className="score-cell__num">{log.riskScore}</span>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+    </Shell>
   );
 }

@@ -25,7 +25,7 @@ export default function AwarenessPage() {
     <div className="awareness-container">
       <div className="awareness-sidebar pane">
         <div className="panel-bar">
-          <span className="panel-title">// training_program</span>
+          <span className="panel-title">training_program</span>
         </div>
         <div className="panel-body sidebar-nav">
           <div style={{ padding: '16px 20px 8px 20px', color: 'var(--blue)', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
