@@ -167,6 +167,17 @@ python app.py
 ```
 *(Ensure `ML_SERVICE_URL` is correctly pointed to `http://localhost:9000` in the backend's `.env` file).*
 
+### Demo data
+
+To fill the Logs page and Admin dashboard, seed demo accounts (1 admin, 6 users, 4 guest sessions) and ~120 scans of real sites, look-alike phishing URLs, normal emails and phishing emails, spread over the last 30 days. Scans go through the running API, so each log holds the real model verdict.
+
+```bash
+cd server
+npm run seed:demo -- --reset      # --days 45 --scans 200 to change the volume
+```
+
+It prints the demo logins and a generated password (set `SEED_PASSWORD` to choose one). It refuses a non-local `MONGO_URI` unless you pass `--yes`. With `VIRUSTOTAL_KEY` set, each scan also waits on VirusTotal's free-tier limit (4 requests a minute), so seed with the key unset or expect it to take a while.
+
 ## 🔐 Environment Variables
 
 To fully enable Threat Intelligence integrations, configure the following keys in `server/.env`:

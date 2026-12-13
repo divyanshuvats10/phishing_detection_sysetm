@@ -7,6 +7,7 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "mail:inbox": "node src/mailWorkerEntry.js",
+    "seed:demo": "node scripts/seed_demo.js",
     "test": "jest --runInBand"
   },
   "dependencies": {
