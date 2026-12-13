@@ -42,6 +42,7 @@ function methodLabel(explain, inputType) {
       return inputType === 'url'
         ? 'hostname char n-grams + logistic regression'
         : 'tf-idf + logistic regression';
+    case 'short_text':    return 'tf-idf + logistic regression · short-message guard';
     case 'allowlist':     return 'domain allowlist';
     default:              return 'rule-based heuristics';
   }
@@ -155,11 +156,21 @@ function MlCard({ ml, inputType }) {
         <span className={`verdict-chip ${level}`}>{chip}</span>
       </div>
       <p className="engine__method">{methodLabel(ex, inputType)}</p>
-      {ex.method === 'trained_model' ? (
-        <dl className="engine__rows">
-          <div><dt>phishing</dt><dd><ProbBar value={ex.phishing_probability ?? 0} level="danger" /></dd></div>
-          <div><dt>legitimate</dt><dd><ProbBar value={ex.legitimate_probability ?? 0} level="safe" /></dd></div>
-        </dl>
+      {ex.method === 'trained_model' || ex.method === 'short_text' ? (
+        <>
+          <dl className="engine__rows">
+            <div><dt>phishing</dt><dd><ProbBar value={ex.phishing_probability ?? 0} level="danger" /></dd></div>
+            <div><dt>legitimate</dt><dd><ProbBar value={ex.legitimate_probability ?? 0} level="safe" /></dd></div>
+          </dl>
+          {ex.method === 'short_text' && (
+            <p className="engine__note">
+              {ex.message}
+              {ex.cues && Object.keys(ex.cues).length > 0 && (
+                <> Cues: {Object.entries(ex.cues).map(([k, v]) => `${k} ("${v}")`).join('; ')}.</>
+              )}
+            </p>
+          )}
+        </>
       ) : (
         <p className="engine__note">{ex.message || 'No trained model loaded; scored with keyword and structure rules.'}</p>
       )}
@@ -199,6 +210,66 @@ function VtCard({ vt }) {
           full report <ExternalIcon />
         </a>
       )}
+    </div>
+  );
+}
+
+// One link's risk from its ML score and VirusTotal verdict, whichever is worse.
+function linkLevel(eu) {
+  const vt = vtLevelClass(eu.virusTotal?.summary?.verdict);
+  const ml = scoreLevel(Number(eu.score) || 0);
+  if (vt === 'danger' || ml === 'danger') return 'danger';
+  if (vt === 'warn' || ml === 'warn') return 'warn';
+  return 'safe';
+}
+
+const LEVEL_WORD = { safe: 'clean', warn: 'suspicious', danger: 'phishing' };
+const RANK = { safe: 0, warn: 1, danger: 2 };
+
+// What the two halves of an email scan say, side by side. The overall verdict
+// is still the worse of the two: a clean link never lowers it, because scams
+// often carry real links (or none) and ask for money, codes or replies instead.
+function readSplit(textLevel, linksLevel, linkCount) {
+  const textRisky = textLevel !== 'safe';
+  if (!linkCount) {
+    return textRisky
+      ? { tone: textLevel, msg: 'No links to check, so the verdict rests on the wording alone.' }
+      : { tone: 'safe', msg: 'No links to check, and the wording looks normal.' };
+  }
+  const linksRisky = linksLevel !== 'safe';
+  if (textRisky && !linksRisky) {
+    return { tone: 'warn', label: 'mixed signals', msg: 'The wording looks like phishing, but the links check out. Scams often use real links, so be careful with anything the message itself asks for: money, codes, passwords or a reply.' };
+  }
+  if (!textRisky && linksRisky) {
+    return { tone: linksLevel, label: 'mixed signals', msg: 'The message reads normally, but a link in it is risky. Don\'t open it.' };
+  }
+  if (textRisky && linksRisky) return { tone: RANK[textLevel] > RANK[linksLevel] ? textLevel : linksLevel, msg: 'The wording and the links both point to phishing.' };
+  return { tone: 'safe', msg: 'The wording and the links both look normal.' };
+}
+
+function SignalSplit({ ml, links }) {
+  const textScore = typeof ml?.score === 'number' ? ml.score : null;
+  const textLevel = textScore == null ? 'safe' : scoreLevel(textScore);
+  const levels = links.map(linkLevel);
+  const linksLevel = levels.reduce((w, l) => (RANK[l] > RANK[w] ? l : w), 'safe');
+  const flagged = levels.filter((l) => l !== 'safe').length;
+  const worst = links.reduce((m, eu) => Math.max(m, Number(eu.score) || 0), 0);
+  const read = readSplit(textLevel, linksLevel, links.length);
+  return (
+    <div className={`split split--${read.tone}`}>
+      <div className="split__cells">
+        <div className="split__cell">
+          <span className="split__name">message text</span>
+          <span className={`verdict-chip ${textLevel}`}>{LEVEL_WORD[textLevel]}{textScore != null ? ` · ${textScore}` : ''}</span>
+        </div>
+        <div className="split__cell">
+          <span className="split__name">links{links.length ? ` (${links.length})` : ''}</span>
+          {links.length
+            ? <span className={`verdict-chip ${linksLevel}`}>{flagged ? `${flagged} ${LEVEL_WORD[linksLevel]}` : 'all clean'} · {worst}</span>
+            : <span className="verdict-chip neutral">none</span>}
+        </div>
+      </div>
+      <p className="split__msg">{read.label && <b>{read.label}: </b>}{read.msg}</p>
     </div>
   );
 }
@@ -246,6 +317,8 @@ export default function ResultView({ result, scanning }) {
       </div>
 
       <RiskMeter score={score} />
+
+      {log.inputType === 'email' && ml && <SignalSplit ml={ml} links={links} />}
 
       {(ml || vt) && (
         <div className="engines">

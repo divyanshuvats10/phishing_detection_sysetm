@@ -1550,3 +1550,16 @@ details[open] > .raw-summary::before { content: '−'; }
 .pager { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--border); }
 .pager__info { font-size: 12px; color: var(--text2); }
 .pager .btn-ghost:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ===== EMAIL: MESSAGE TEXT vs LINKS ===== */
+.split { border: 1px solid var(--border); border-left: 3px solid var(--border2); background: var(--bg); padding: 12px 14px; display: grid; gap: 10px; }
+.split--safe   { border-left-color: var(--green); }
+.split--warn   { border-left-color: var(--amber); }
+.split--danger { border-left-color: var(--red); }
+.split__cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.split__cell { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.split__name { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
+.split__msg { margin: 0; font-family: var(--sans); font-size: 13.5px; line-height: 1.5; color: var(--text2); }
+.split__msg b { color: var(--text); font-weight: 600; }
+.split--warn .split__msg b { color: var(--amber); }
+.split--danger .split__msg b { color: var(--red); }

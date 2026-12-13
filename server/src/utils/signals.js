@@ -126,6 +126,11 @@ function mlSignal(ml, inputType) {
     const model = inputType === 'url' ? 'URL model (hostname character patterns)' : 'email text model (TF-IDF + logistic regression)';
     return `the ${model} gives a ${ex.phishing_probability}% phishing probability`;
   }
+  if (ex.method === 'short_text') {
+    const cues = Object.keys(ex.cues || {});
+    return `the message is only ${ex.word_count} words, too short for the text model alone` +
+      (cues.length >= 2 ? `; it ${cues.slice(0, 3).join(', and ')}` : '; its wording shows no combination of phishing cues');
+  }
   return 'no trained model was available; rule-based heuristics were used';
 }
 

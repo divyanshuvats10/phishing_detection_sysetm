@@ -75,3 +75,16 @@ These cover the heuristic fallback, the URL normalisation, and behaviour checks 
 - Scores above 70 are classified `phishing`, 40–70 `unknown`, below 40 `legitimate`.
 - Retrain if you add data. The cross-corpus numbers show performance drops on mail unlike the training data, so newer and more varied samples help most.
 - The email corpora mostly label spam as positive, not phishing alone, so the model flags malicious or unwanted email in general.
+
+## Known limitation: short messages
+
+About 80% of training rows with 12 words or fewer are labelled phishing (mostly short spam from the TREC and CEAS corpora), so the email model learned that a short message is probably phishing: on its own it scores "hello" at about 99%. `short_text.py` corrects this at prediction time for English text under 12 words and 120 characters:
+
+| Phishing cue kinds in the text | Effect on the model's score |
+|---|---|
+| none | capped at 35 (clean); the verdict rests on any links, which the server scores separately |
+| one | capped at 69 (at most suspicious) |
+| two | at least 60 |
+| three or more | at least 85 |
+
+Cue kinds: asks for credentials or payment details; asks the reader to act on their account; threatens or rushes; offers money or prizes; asks for secrecy. Mostly non-Latin text is left to the model unchanged. Measured on the dataset's short rows: legitimate messages flagged as phishing fell from 86 to 1 (of 1,299); of the 18 short emails from the Nazario phishing corpus, 15 are still flagged phishing or suspicious. The 3 it misses are an HTML fragment, an encoded subject line and a short Chinese message. The proper fix is training data with realistic short legitimate messages.

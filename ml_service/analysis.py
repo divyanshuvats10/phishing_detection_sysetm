@@ -5,8 +5,10 @@ from urllib.parse import urlparse
 
 try:  # works both as a package (ml_service.analysis) and as a script in ml_service/
     from .url_features import url_to_model_input
+    from .short_text import adjust_short
 except ImportError:
     from url_features import url_to_model_input
+    from short_text import adjust_short
 
 # Global model and vectorizer (lazy-loaded on first use)
 _model = None
@@ -140,7 +142,22 @@ def simple_analyze(input_type, raw):
             proba = model.predict_proba(vec)[0]
             # proba[1] is phishing probability
             phishing_prob = proba[1] * 100
-            
+            explain = {
+                'method': 'trained_model',
+                'phishing_probability': round(phishing_prob, 2),
+                'legitimate_probability': round(proba[0] * 100, 2)
+            }
+            if input_type != 'url':
+                short = adjust_short(phishing_prob, text)
+                if short is not None:
+                    phishing_prob = short['score']
+                    explain.update({
+                        'method': 'short_text',
+                        'word_count': short['word_count'],
+                        'cues': short['cues'],
+                        'message': short['message'],
+                    })
+
             if phishing_prob > 70:
                 classification = 'phishing'
             elif phishing_prob > 40:
@@ -151,11 +168,7 @@ def simple_analyze(input_type, raw):
             return {
                 'classification': classification,
                 'score': int(phishing_prob),
-                'explain': {
-                    'method': 'trained_model',
-                    'phishing_probability': round(phishing_prob, 2),
-                    'legitimate_probability': round(proba[0] * 100, 2)
-                }
+                'explain': explain
             }
         except Exception as e:
             print(f"[ML] Model inference failed: {e}; falling back to heuristic")

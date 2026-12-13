@@ -110,6 +110,15 @@ describe('buildExplainRequest', () => {
     expect(att.item).toBe('[file upload: invoice.exe]');
   });
 
+  test('short-message guard is described, not the raw model probability', () => {
+    const req = buildExplainRequest({
+      inputType: 'email', raw: 'hi, goto our website www.google.com', result: 'legitimate',
+      meta: { ml: { explain: { method: 'short_text', phishing_probability: 96, word_count: 4, cues: {} } } },
+    });
+    expect(req.signals[0]).toBe('the message is only 4 words, too short for the text model alone; its wording shows no combination of phishing cues');
+    expect(req.signals.join(' ')).not.toMatch(/96%/);
+  });
+
   test('missing meta does not throw', () => {
     expect(buildExplainRequest({ inputType: 'url', raw: 'https://example.com' }).verdict).toBe('suspicious');
   });
