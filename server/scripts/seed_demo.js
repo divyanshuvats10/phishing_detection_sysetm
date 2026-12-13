@@ -13,7 +13,8 @@
  *   node scripts/seed_demo.js --days 45 --scans 150
  *
  * Env: MONGO_URI (read from server/.env like the server), API_URL (default
- * http://localhost:5000), SEED_PASSWORD (otherwise one is generated and printed).
+ * http://localhost:5000), SEED_PASSWORD (default: admin123 for a local database, a random
+ * one for anything else).
  * A non-local MONGO_URI needs --yes, so production is never seeded by accident.
  */
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
@@ -36,7 +37,10 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/phishing_d
 const DAYS = Number(opt('days', 30));
 const TOTAL_SCANS = Number(opt('scans', 120));
 const SEED = Number(opt('seed', 42));
-const DEMO_DOMAIN = 'demo.phishcease.local';
+const DEMO_DOMAIN = 'demo.local';
+// Earlier versions used this domain; --reset cleans up those accounts too.
+const OLD_DEMO_DOMAINS = ['demo.phishcease.local'];
+const LOCAL_DEFAULT_PASSWORD = 'admin123';
 const GUEST_PREFIX = 'demo-guest-';
 
 // ── deterministic RNG so reruns produce the same mix ────────────────────
@@ -286,7 +290,8 @@ async function main() {
   try { await fetch(`${API_URL}/api/logs?guestSessionId=${GUEST_PREFIX}ping`); }
   catch (e) { throw new Error(`API not reachable at ${API_URL} (${e.message}). Start the server first.`); }
 
-  const demoUsersBefore = await User.find({ email: new RegExp(`@${DEMO_DOMAIN.replace(/\./g, '\\.')}$`) }, '_id');
+  const domains = [DEMO_DOMAIN, ...OLD_DEMO_DOMAINS].map((d) => d.replace(/\./g, '\\.')).join('|');
+  const demoUsersBefore = await User.find({ email: new RegExp(`@(${domains})$`) }, '_id');
   if (flag('reset')) {
     const ids = demoUsersBefore.map((u) => u._id);
     const del = await ScanLog.deleteMany({ $or: [{ user: { $in: ids } }, { guestSessionId: new RegExp(`^${GUEST_PREFIX}`) }] });
@@ -294,7 +299,9 @@ async function main() {
     console.log(`reset: removed ${ids.length} demo users and ${del.deletedCount} demo logs`);
   }
 
-  const password = process.env.SEED_PASSWORD || crypto.randomBytes(9).toString('base64url');
+  // Easy to remember on your own machine; never a guessable default on a shared database.
+  const password = process.env.SEED_PASSWORD
+    || (isLocalUri(MONGO_URI) ? LOCAL_DEFAULT_PASSWORD : crypto.randomBytes(9).toString('base64url'));
   const hash = await bcrypt.hash(password, 10);
 
   const people = [];

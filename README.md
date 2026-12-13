@@ -176,7 +176,7 @@ cd server
 npm run seed:demo -- --reset      # --days 45 --scans 200 to change the volume
 ```
 
-It prints the demo logins and a generated password (set `SEED_PASSWORD` to choose one). It refuses a non-local `MONGO_URI` unless you pass `--yes`. With `VIRUSTOTAL_KEY` set, each scan also waits on VirusTotal's free-tier limit (4 requests a minute), so seed with the key unset or expect it to take a while.
+Logins: `admin@demo.local` / `admin123` (users: `priya@demo.local`, `arjun@demo.local`, … same password). The simple password is only used for a local database; anywhere else a random one is generated and printed (set `SEED_PASSWORD` to choose one). It refuses a non-local `MONGO_URI` unless you pass `--yes`. With `VIRUSTOTAL_KEY` set, each scan also waits on VirusTotal's free-tier limit (4 requests a minute), so seed with the key unset or expect it to take a while.
 
 ## 🔐 Environment Variables
 
