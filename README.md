@@ -187,6 +187,10 @@ MONGO_URI=mongodb://localhost:27017/phishing_db
 PORT=5000
 ML_SERVICE_URL=http://localhost:9000
 
+# AI explanations (optional; see explainer/README.md). Empty = off.
+EXPLAINER_URL=http://localhost:8000
+EXPLAIN_RATE_LIMIT=10
+
 # Threat Intelligence APIs
 VIRUSTOTAL_KEY=<your_virustotal_api_key>
 HIBP_API_KEY=<your_hibp_api_key>

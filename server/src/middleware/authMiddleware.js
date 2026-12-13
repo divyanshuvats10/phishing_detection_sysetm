@@ -13,6 +13,7 @@ const optionalAuth = (req, res, next) => {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.userId = decoded.user.id;
+    req.userRole = decoded.user.role;
   } catch (err) {
     req.userId = null;
   }

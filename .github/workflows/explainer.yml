@@ -1,13 +1,18 @@
-name: CI
+name: Explainer CI
 
 on:
   push:
     branches: [main]
+    paths: ['explainer/**', '.github/workflows/explainer.yml']
   pull_request:
+    paths: ['explainer/**', '.github/workflows/explainer.yml']
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: explainer
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
