@@ -1,0 +1,10 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: explainer
+      POSTGRES_USER: explainer
+      POSTGRES_PASSWORD: explainer
+    ports: ["5433:5432"]   # 5433 so it doesn't clash with the link-shortener Postgres
+    volumes:
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
