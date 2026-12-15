@@ -41,6 +41,7 @@ python -m eval.run_eval --generate   # + citation validity (calls the API)
 | baseline (1200/200, k=5) | | | |
 
 ## Notes
+- Embeddings use `fastembed` (all-MiniLM-L6-v2 through ONNX Runtime, no PyTorch). It gives the same vectors as `sentence-transformers` (cosine 1.000 on the sample docs) in about 250 MB of memory instead of about 590 MB, so the service fits a 512 MB instance. The Docker image downloads the model at build time.
 - Model defaults to `claude-opus-5-5` at `medium` effort; set `CLAUDE_MODEL` / `CLAUDE_EFFORT` in `.env` to tune cost.
 - Server-side refusal fallback is enabled, since phishing text can occasionally trip safety classifiers.
 
