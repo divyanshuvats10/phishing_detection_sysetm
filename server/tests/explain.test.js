@@ -60,6 +60,19 @@ const events = (text) => text.split('\n\n').filter(Boolean).map((b) => {
   return { event: e.slice(7), data: JSON.parse(d.slice(6)) };
 });
 
+describe('GET /api/explain/status', () => {
+  test('reports whether an explainer is configured', async () => {
+    const saved = process.env.EXPLAINER_URL;
+    try {
+      expect((await request(app).get('/api/explain/status').expect(200)).body).toEqual({ enabled: true });
+      delete process.env.EXPLAINER_URL;
+      expect((await request(app).get('/api/explain/status').expect(200)).body).toEqual({ enabled: false });
+    } finally {
+      process.env.EXPLAINER_URL = saved;
+    }
+  });
+});
+
 describe('POST /api/explain/:logId', () => {
   test('unknown, malformed or someone else\'s scan is a 404', async () => {
     await request(app).post('/api/explain/not-an-id').expect(404);

@@ -1,4 +1,5 @@
 // POST /api/explain/:logId -> Server-Sent Events: sources, delta..., done (or error).
+// GET  /api/explain/status -> { enabled } so the UI knows whether to offer it.
 //
 // Proxies the explainer service so the browser never talks to it directly:
 // Express checks who owns the log, builds the signals from what the scanner
@@ -69,6 +70,11 @@ async function* readSse(body) {
     }
   }
 }
+
+// Lets the UI hide the explain button on servers without an explainer.
+router.get('/status', (req, res) => {
+  res.json({ enabled: Boolean(explainerUrl()) });
+});
 
 router.post('/:logId', optionalAuth, async (req, res) => {
   const { logId } = req.params;

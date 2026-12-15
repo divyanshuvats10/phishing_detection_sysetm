@@ -1,4 +1,5 @@
 import React from 'react';
+import ExplainPanel from './ExplainPanel';
 
 // Must match ml_service/analysis.py: score > 70 phishing, > 40 suspicious, otherwise clean.
 const WARN_AT = 40;
@@ -326,6 +327,9 @@ export default function ResultView({ result, scanning }) {
           {vt && <VtCard vt={vt} />}
         </div>
       )}
+
+      {/* Explanations are for warnings; a clean result has nothing to explain. */}
+      {level !== 'safe' && <ExplainPanel key={log._id} log={log} />}
 
       {links.length > 0 && (
         <div className="block">
