@@ -2,16 +2,36 @@
 
 **🔗 Live demo:** https://phishing-detection-sysetm.vercel.app
 
-![React](https://img.shields.io/badge/React-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
-![PhishCease scanner](docs/screenshot.png)
+PhishCease checks whether a link, email or file is phishing. You paste it in, and it shows a risk score from 0 to 100 together with the evidence behind it: what its own machine-learning models say, what VirusTotal says, and which links inside an email are dangerous. You can also forward a suspicious email to the project's Gmail inbox and get a threat report back.
+
+![Scanning a phishing email: risk score, text vs links breakdown and extracted links](docs/screenshots/scan-email.png)
 
 ### Highlights
 
 - **Email classifier: 98.4% accuracy, 0.983 F1, 1.7% false-positive rate** on a held-out test set of 41k emails (TF-IDF + Logistic Regression, trained on 207k deduplicated emails from 9 public corpora). It beat Random Forest (F1 0.977, 40× slower to train) and Naive Bayes (0.948) on a separate validation split. Tested on a corpus it never saw, F1 ranges from 0.85 to 0.97. Details in [Model evaluation](#-model-evaluation).
 - **URL classifier** scoring the hostname (character n-grams), designed to avoid a known shortcut in the PhiUSIIL dataset. Allowlist and heuristics run in front of it, and VirusTotal alongside.
-- **4 Docker services** (React client, Node API, Flask ML service, MongoDB) started with one `docker compose up`.
+- **Text and links scored separately:** an email result shows the verdict on its wording and on each link inside it, so you can see which one made it phishing. Very short messages are not judged on their wording alone.
+- **AI explanations with sources (optional):** a separate RAG service (FastAPI, pgvector, Claude API) explains a suspicious or phishing verdict in plain language, streamed to the result page, citing the threat-intel documents it used. See [explainer/README.md](explainer/README.md).
+- **Admin console:** scans per day, verdicts by input type, risk-score distribution, most-flagged domains and most active users, plus system logs and user management.
 - **Hands-free email scanning:** forward a suspicious email to the project's inbox and get an HTML threat report back.
+- **4 Docker services** (React client, Node API, Flask ML service, MongoDB) started with one `docker compose up`. The API has a Jest + Supertest test suite.
+
+## 📸 Screenshots
+
+| URL scan | Scan history |
+|---|---|
+| ![Phishing URL scored 99 with the ML model and VirusTotal cards](docs/screenshots/scan-url.png) | ![Logs page listing a user's scans with verdicts and risk](docs/screenshots/logs.png) |
+
+<details>
+<summary>Admin console (analytics)</summary>
+
+![Admin analytics: scans per day, verdicts by type, risk distribution, flagged domains, active users](docs/screenshots/admin.png)
+
+</details>
+
+Screenshots are from a local run with the demo data (see [Demo data](#demo-data)) and no VirusTotal key, so the VirusTotal card shows as not configured.
 
 ## 🏗️ Architecture
 
@@ -24,30 +44,29 @@ flowchart LR
     S -->|POST /analyze| ML[Flask ML service<br/>email + URL classifiers]
     S -->|lookup| VT[VirusTotal / HIBP]
     S <-->|ScanLog, users| DB[(MongoDB)]
+    S -.->|optional, SSE| EX[Explainer<br/>FastAPI + pgvector + Claude]
     W -->|HTML threat report| M
 ```
 
-
-PhishCease is a comprehensive, full-stack application designed to detect and report phishing threats in real-time. By combining a modern web interface, a robust backend API, and a dedicated Machine Learning microservice, the system analyzes URLs, emails, and SMS messages for malicious intent.
-
 ## 🚀 Features
 
-- **Real-Time Threat Analysis:** Submit URLs, emails, or messages for instant analysis.
-- **Custom Local Machine Learning:** Dedicated Python microservice with two scikit-learn classifiers trained locally: one for email/message text (207k emails) and one for URLs (219k hostnames).
-- **Automated Threat Intelligence Mailbox:** A zero-touch asynchronous Node.js worker that monitors a Gmail inbox via the Gmail REST API, automatically scans incoming emails, and replies with formatted HTML threat reports.
-- **Interactive Dashboard:** View historical scan logs, data visualizations, and overall security posture.
-- **Educational Module:** A comprehensive 7-Module Cybersecurity Education Series to train users on recognizing advanced threats (AI Deepfakes, Vishing, etc.).
-- **Incident Simulator:** An interactive "Choose Your Own Adventure" gamified simulator to test users against real-world social engineering scenarios.
-- **Secure Authentication:** User authentication and session management using JWT (JSON Web Tokens) to protect sensitive logs and personalize the user experience.
-- **Containerized Deployment:** Fully Dockerized stack for seamless setup and environment consistency.
+- **Real-time threat analysis:** submit a URL, a raw email (headers and body) or a file for instant analysis.
+- **Local machine learning:** a Python microservice with two scikit-learn classifiers trained locally: one for email text (207k emails) and one for URLs (219k hostnames).
+- **Automated threat-intelligence mailbox:** a Node.js worker monitors a Gmail inbox through the Gmail REST API, scans incoming emails and replies with an HTML threat report.
+- **Scan history:** every scan from your session or account, with verdict and risk score.
+- **Education module:** a 7-module cybersecurity series on recognising advanced threats (AI deepfakes, vishing, and more).
+- **Incident simulator:** a "choose your own adventure" game that tests you against real-world social engineering scenarios.
+- **Authentication:** JWT-based login. Guests can scan too, and their history is kept in that browser.
+- **Containerized deployment:** the whole stack runs with Docker Compose.
 
 ## 🛠️ Technology Stack
 
-- **Frontend:** React.js, TailwindCSS, HTML5, CSS3, JavaScript
-- **Backend:** Node.js, Express.js
+- **Frontend:** React 18 (Create React App), CSS
+- **Backend:** Node.js, Express, Mongoose, Jest + Supertest
 - **Database:** MongoDB
-- **Machine Learning:** Python, Flask, Scikit-Learn, XGBoost, Pandas, NumPy
-- **Deployment:** Docker, Docker Compose
+- **Machine learning:** Python, Flask, scikit-learn, pandas, NumPy
+- **AI explanations:** FastAPI, PostgreSQL + pgvector, fastembed (all-MiniLM-L6-v2), Claude API
+- **Deployment:** Docker, Docker Compose; Vercel (client) and Render (API)
 
 ### Request flow
 
