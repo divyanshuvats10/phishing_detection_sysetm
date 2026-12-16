@@ -1,6 +1,6 @@
 # PhishCease — Phishing Detection & Reporting System
 
-**🔗 Live demo:** https://phishing-detection-sysetm.vercel.app
+**🔗 Live demo:** https://phishing-detection-sysetm.vercel.app (on the login page, **Try a demo account** opens the Logs page as a user or the Admin dashboard, no sign-up needed)
 
 ![React](https://img.shields.io/badge/React-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
@@ -196,6 +196,8 @@ npm run seed:demo -- --reset      # --days 45 --scans 200 to change the volume
 ```
 
 Logins: `admin@demo.local` / `admin123` (users: `priya@demo.local`, `arjun@demo.local`, … same password). The simple password is only used for a local database; anywhere else a random one is generated and printed (set `SEED_PASSWORD` to choose one). It refuses a non-local `MONGO_URI` unless you pass `--yes`. With `VIRUSTOTAL_KEY` set, each scan also waits on VirusTotal's free-tier limit (4 requests a minute), so seed with the key unset or expect it to take a while.
+
+**Demo accounts on the login page.** The login page has **Analyst** and **Admin** buttons that sign in as `priya@demo.local` and `admin@demo.local` with one click (`POST /api/auth/demo` with `{ "role": "user" | "admin" }`). They need the seed above to have run against the same database. Demo sessions can see everything but cannot delete users or logs, since every visitor shares them. Set `DEMO_LOGIN=off` on the server to turn the buttons' endpoint off.
 
 ## 🔐 Environment Variables
 

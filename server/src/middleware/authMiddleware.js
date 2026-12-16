@@ -31,6 +31,7 @@ const requireAuth = (req, res, next) => {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.userId = decoded.user.id;
     req.userRole = decoded.user.role;
+    req.isDemo = Boolean(decoded.user.demo);
     next();
   } catch (err) {
     res.status(401).json({ ok: false, error: 'Token is not valid' });
@@ -47,4 +48,13 @@ const requireAdmin = (req, res, next) => {
   next();
 };
 
-module.exports = { optionalAuth, requireAuth, requireAdmin };
+// Demo accounts are shared by every visitor, so they can look at everything
+// but not delete users or logs. Run after requireAuth.
+const blockDemoDeletes = (req, res, next) => {
+  if (req.isDemo && req.method === 'DELETE') {
+    return res.status(403).json({ ok: false, error: "Deleting is turned off for demo accounts. Everything else works." });
+  }
+  next();
+};
+
+module.exports = { optionalAuth, requireAuth, requireAdmin, blockDemoDeletes };

@@ -2,11 +2,11 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const ScanLog = require('../models/ScanLog');
-const { requireAuth, requireAdmin } = require('../middleware/authMiddleware');
+const { requireAuth, requireAdmin, blockDemoDeletes } = require('../middleware/authMiddleware');
 const { VERDICTS, clampDays, safeTimeZone, dayKey, fillDays, topFlaggedHosts, scoreBins } = require('../utils/stats');
 
 // All routes in this file require both authentication and admin role
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth, requireAdmin, blockDemoDeletes);
 
 // Get all users (paginated)
 router.get('/users', async (req, res) => {

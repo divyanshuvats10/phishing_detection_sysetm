@@ -88,6 +88,34 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// Demo sign-in: one click logs a visitor in as a demo account, so the Logs
+// page and Admin dashboard can be explored without registering. The accounts
+// and their scan history come from `node scripts/seed_demo.js`.
+// Demo sessions cannot delete anything (see authMiddleware). DEMO_LOGIN=off turns it off.
+const DEMO_ACCOUNTS = { user: 'priya@demo.local', admin: 'admin@demo.local' };
+
+router.post('/demo', async (req, res) => {
+  if (process.env.DEMO_LOGIN === 'off') {
+    return res.status(404).json({ ok: false, error: 'Demo sign-in is turned off' });
+  }
+  const role = req.body && req.body.role;
+  if (!Object.prototype.hasOwnProperty.call(DEMO_ACCOUNTS, role)) {
+    return res.status(400).json({ ok: false, error: 'Pick user or admin' });
+  }
+  try {
+    const user = await User.findOne({ email: DEMO_ACCOUNTS[role] });
+    if (!user || user.role !== role) {
+      return res.status(503).json({ ok: false, error: 'Demo accounts are not set up yet. Run scripts/seed_demo.js on the server.' });
+    }
+    const payload = { user: { id: user.id, role: user.role, demo: true } };
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '1d' });
+    res.json({ ok: true, token, user: { id: user.id, name: user.name, email: user.email, role: user.role, demo: true } });
+  } catch (err) {
+    console.error('Demo login error:', err.message);
+    res.status(500).json({ ok: false, error: 'Server error' });
+  }
+});
+
 // Get Current User
 router.get('/me', async (req, res) => {
   try {
@@ -98,7 +126,8 @@ router.get('/me', async (req, res) => {
     
     const decoded = jwt.verify(token, JWT_SECRET);
     const user = await User.findById(decoded.user.id).select('-password');
-    res.json({ ok: true, user });
+    if (!user) return res.status(401).json({ ok: false, error: 'Token is not valid' });
+    res.json({ ok: true, user: { ...user.toObject(), demo: Boolean(decoded.user.demo) } });
   } catch (err) {
     console.error('Auth error:', err.message);
     res.status(401).json({ ok: false, error: 'Token is not valid' });

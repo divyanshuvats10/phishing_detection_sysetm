@@ -162,6 +162,7 @@ function AppContent() {
                 <span className="op-chip" title={user.email || user.name}>
                   <span className="op-chip__dot" aria-hidden="true" />
                   op:<strong>{user.name}</strong>
+                  {user.demo && <span className="demo-tag">demo</span>}
                 </span>
                 <button type="button" className="btn-ghost" onClick={handleLogout}>logout</button>
               </>
